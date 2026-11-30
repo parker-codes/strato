@@ -1,0 +1,231 @@
+<script lang="ts">
+	import type { GameView } from '../engine/types';
+	import { avatarColor, joinNames, standings } from '../game/logic';
+
+	interface Props {
+		view: GameView;
+		onagain: () => void;
+		onhome: () => void;
+	}
+
+	let { view, onagain, onhome }: Props = $props();
+
+	const winners = $derived(view.winners.map((id) => view.players[id]));
+	const title = $derived(
+		winners.length === view.players.length
+			? 'Everyone ties!'
+			: winners.length > 1
+				? `${joinNames(winners.map((w) => w.name))} tie!`
+				: `${winners[0]?.name ?? ''} wins!`
+	);
+	const rows = $derived(standings(view));
+	const colors = ['#FBBF24', '#7DD3FC', '#4ADE80', '#F87160', '#7C83F7', '#EAF0FA'];
+	const confetti = Array.from({ length: 36 }, (_, i) => {
+		const a = (i / 36) * Math.PI * 2 + (i % 3) * 0.2;
+		const d = 140 + ((i * 37) % 110);
+		return {
+			color: colors[i % colors.length],
+			w: 6 + (i % 3) * 2,
+			h: 10 + (i % 2) * 4,
+			dx: Math.round(Math.cos(a) * d),
+			dy: Math.round(Math.sin(a) * d * 0.8 + 60),
+			r: 220 + i * 23,
+			delay: (i % 4) * 40
+		};
+	});
+</script>
+
+<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="match-title">
+	<div class="burst" aria-hidden="true"></div>
+	<div class="stage" aria-hidden="true">
+		{#each confetti as c, i (i)}
+			<span
+				class="bit"
+				style="background: {c.color}; width: {c.w}px; height: {c.h}px; --dx: {c.dx}px; --dy: {c.dy}px; --r: {c.r}deg; animation-delay: {c.delay}ms"
+			></span>
+		{/each}
+	</div>
+	<div class="panel">
+		<svg class="trophy" width="88" height="88" viewBox="0 0 72 72" aria-hidden="true"
+			><path d="M22 10h28v14a14 14 0 0 1-28 0z" fill="#FBBF24" /><path
+				d="M22 14h-9a9 9 0 0 0 9 12M50 14h9a9 9 0 0 1-9 12"
+				fill="none"
+				stroke="#FBBF24"
+				stroke-width="4"
+			/><path d="M32 38h8v12h-8z" fill="#E0A21A" /><path d="M22 52h28v8H22z" fill="#FBBF24" /></svg
+		>
+		<h1 id="match-title">{title}</h1>
+		<p class="sub">
+			{view.ended_early ? 'Game ended early' : `After ${view.round} ${view.round === 1 ? 'round' : 'rounds'}`} · lowest total wins
+		</p>
+		<ol class="totals">
+			{#each rows as row, i (row.id)}
+				<li class:win={view.winners.includes(row.id)}>
+					<span class="rank">{i + 1}</span>
+					<span class="dot" style="background: {avatarColor(row.id)}"></span>
+					<span class="nm">{row.name}</span>
+					<strong>{row.total}</strong>
+				</li>
+			{/each}
+		</ol>
+		<div class="actions">
+			<button type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
+			<button type="button" class="btn btn-navy" onclick={onhome}>New players</button>
+		</div>
+	</div>
+</div>
+
+<style>
+	.overlay {
+		position: fixed;
+		inset: 0;
+		z-index: 30;
+		background: rgba(11, 20, 38, 0.95);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 16px;
+		overflow: hidden;
+		animation: fade 240ms ease both;
+	}
+
+	.burst {
+		position: absolute;
+		left: 50%;
+		top: 32%;
+		width: 1000px;
+		height: 1000px;
+		margin: -500px 0 0 -500px;
+		border-radius: 50%;
+		background: repeating-conic-gradient(rgba(251, 191, 36, 0.08) 0 10deg, transparent 10deg 20deg);
+		animation: spin 30s linear infinite;
+	}
+
+	.stage {
+		position: absolute;
+		left: 50%;
+		top: 28%;
+		width: 0;
+		height: 0;
+	}
+
+	.bit {
+		position: absolute;
+		border-radius: 2px;
+		animation: confetti 1400ms cubic-bezier(0.15, 0.7, 0.35, 1) 450ms both;
+	}
+
+	.panel {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+		width: min(440px, 100%);
+		text-align: center;
+	}
+
+	.trophy {
+		animation: trophy 700ms cubic-bezier(0.3, 1.4, 0.5, 1) 450ms both;
+	}
+
+	h1 {
+		margin: 0;
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: clamp(30px, 8vw, 44px);
+	}
+
+	.sub {
+		margin: 0;
+		color: var(--soft);
+	}
+
+	.totals {
+		list-style: none;
+		margin: 8px 0 0;
+		padding: 12px 14px;
+		width: 100%;
+		border-radius: 16px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.totals li {
+		display: grid;
+		grid-template-columns: 18px 10px minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 10px;
+		font-size: 15px;
+		text-align: left;
+	}
+
+	.totals li.win {
+		color: var(--amber);
+	}
+
+	.rank {
+		font-family: var(--display);
+		font-weight: 800;
+		color: var(--muted);
+	}
+
+	.dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 5px;
+	}
+
+	.nm {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.actions {
+		display: flex;
+		gap: 10px;
+		margin-top: 10px;
+	}
+
+	@keyframes fade {
+		from {
+			opacity: 0;
+		}
+	}
+
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	@keyframes confetti {
+		0% {
+			transform: translate(0, 0) rotate(0);
+			opacity: 1;
+		}
+		100% {
+			transform: translate(var(--dx), var(--dy)) rotate(var(--r));
+			opacity: 0;
+		}
+	}
+
+	@keyframes trophy {
+		0% {
+			transform: scale(0) rotate(-25deg);
+		}
+		55% {
+			transform: scale(1.25) rotate(10deg);
+		}
+		75% {
+			transform: scale(0.92) rotate(-4deg);
+		}
+		100% {
+			transform: scale(1) rotate(0);
+		}
+	}
+</style>

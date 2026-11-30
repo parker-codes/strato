@@ -1,0 +1,965 @@
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import type { PlayerId } from '../engine/types';
+	import { avatarColor, faceUpCount, focusPlayer, hiddenCount, initial } from '../game/logic';
+	import { game, type Motion } from '../game/store.svelte';
+	import Card from './Card.svelte';
+	import Grid from './Grid.svelte';
+	import HowToPlay from './HowToPlay.svelte';
+	import MatchOver from './MatchOver.svelte';
+	import RoundOver from './RoundOver.svelte';
+	import Scores from './Scores.svelte';
+	import Sheet from './Sheet.svelte';
+
+	let panel = $state<'none' | 'scores' | 'menu' | 'rules' | 'end' | 'peek'>('none');
+	let peekId = $state<PlayerId | null>(null);
+
+	const view = $derived(game.view!);
+	const phase = $derived(view.phase);
+	const n = $derived(view.players.length);
+	const focus = $derived(game.focus);
+	const me = $derived(focus !== null ? view.players[focus] : null);
+	const current = $derived(phase.phase === 'turn' ? phase.player : null);
+	const held = $derived(phase.phase === 'turn' && !game.busy ? phase.held : null);
+	const awaitingDraw = $derived(phase.phase === 'turn' && !held && !game.busy);
+	/** Everyone else, starting with whoever plays next. */
+	const others = $derived(
+		focus === null
+			? view.players
+			: Array.from({ length: n - 1 }, (_, i) => view.players[(focus + 1 + i) % n])
+	);
+	const flipsLeft = $derived(me ? 2 - faceUpCount(me.grid) : 0);
+
+	const prompt = $derived.by(() => {
+		if (!me) return '';
+		if (game.busy) {
+			const next = game.view && focusPlayer(game.view);
+			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
+		}
+		if (phase.phase === 'flip_to_start') {
+			return `${me.name}, flip ${flipsLeft === 1 ? 'one more card' : 'two cards'}`;
+		}
+		if (awaitingDraw) {
+			return view.discard_top !== null
+				? `${me.name}, draw or take the ${view.discard_top}`
+				: `${me.name}, draw a card`;
+		}
+		if (held) {
+			return game.mode === 'flip'
+				? 'Tap a face-down card to flip it'
+				: `Tap a card to swap in the ${held.value}`;
+		}
+		return '';
+	});
+
+	function isTarget(row: number, col: number): boolean {
+		if (!me || game.busy) return false;
+		const cell = me.grid[row][col];
+		if (phase.phase === 'flip_to_start') return cell.kind === 'hidden' && flipsLeft > 0;
+		if (!held) return false;
+		if (game.mode === 'flip') return cell.kind === 'hidden';
+		return cell.kind !== 'empty';
+	}
+
+	// ---- cards flying between deck, discard, hand and grid ----
+
+	interface Flight {
+		id: number;
+		value: number;
+		from: DOMRect;
+		to: DOMRect;
+		done: () => void;
+	}
+
+	let flights = $state<Flight[]>([]);
+	let hideHand = $state(false);
+	let hideDiscard = $state(false);
+	let hideSlot = $state<string | null>(null);
+	let deckEl = $state<HTMLElement>();
+	let discardEl = $state<HTMLElement>();
+	let handEl = $state<HTMLElement>();
+	let mineEl = $state<HTMLElement>();
+	let flightId = 0;
+
+	function fly(value: number, from: DOMRect | undefined, to: DOMRect | undefined, done: () => void) {
+		if (!from || !to) return done();
+		flights = [...flights, { id: ++flightId, value, from, to, done }];
+	}
+
+	async function launch(m: Motion) {
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		if (m.kind === 'draw') hideHand = true;
+		if (m.kind === 'swap') {
+			hideSlot = `${m.row}-${m.col}`;
+			hideDiscard = true;
+		}
+		if (m.kind === 'discard') hideDiscard = true;
+		await tick();
+		const hand = handEl?.getBoundingClientRect();
+		const discard = discardEl?.getBoundingClientRect();
+		if (m.kind === 'draw') {
+			const from = m.from === 'deck' ? deckEl?.getBoundingClientRect() : discard;
+			fly(m.value, from, hand, () => (hideHand = false));
+		} else if (m.kind === 'swap') {
+			const slot = mineEl?.querySelector<HTMLElement>(`[data-cell="${m.row}-${m.col}"]`)?.getBoundingClientRect();
+			fly(m.placed, hand, slot, () => (hideSlot = null));
+			fly(m.discarded, slot, discard, () => (hideDiscard = false));
+		} else {
+			fly(m.value, hand, discard, () => (hideDiscard = false));
+		}
+	}
+
+	function flyTo(node: HTMLElement, f: Flight) {
+		const scale = f.to.width / f.from.width;
+		const dx = f.to.left - f.from.left;
+		const dy = f.to.top - f.from.top;
+		const animation = node.animate(
+			[
+				{ transform: 'translate(0, 0) rotate(-4deg) scale(1)' },
+				{
+					offset: 0.5,
+					transform: `translate(${dx / 2}px, ${dy / 2 - 36}px) rotate(6deg) scale(${((1 + scale) / 2) * 1.08})`
+				},
+				{ transform: `translate(${dx}px, ${dy}px) rotate(0) scale(${scale})` }
+			],
+			{ duration: 440, easing: 'cubic-bezier(0.3, 0.9, 0.35, 1)', fill: 'forwards' }
+		);
+		let landed = false;
+		const land = () => {
+			if (landed) return;
+			landed = true;
+			f.done();
+			flights = flights.filter((x) => x.id !== f.id);
+		};
+		animation.onfinish = land;
+		// Backgrounded tabs can pause animations; never leave a card hidden waiting on one.
+		const fallback = setTimeout(land, 900);
+		return {
+			destroy: () => {
+				clearTimeout(fallback);
+				animation.cancel();
+			}
+		};
+	}
+
+	onMount(() => {
+		game.onMotion = (m) => void launch(m);
+		return () => (game.onMotion = null);
+	});
+
+	$effect(() => {
+		// A new player's grid takes over the bottom; nothing of the old one should stay hidden.
+		void focus;
+		hideSlot = null;
+	});
+
+	function peek(id: PlayerId) {
+		peekId = id;
+		panel = 'peek';
+	}
+
+	function close() {
+		panel = 'none';
+	}
+</script>
+
+<div class="table" style="--opp-n: {Math.max(1, others.length)}">
+	<header>
+		<div class="brand">
+			<div class="mark logo" aria-hidden="true"></div>
+			<span class="round">Round {view.round}</span>
+			{#if view.finisher !== null}
+				<span class="last">Last round</span>
+			{/if}
+		</div>
+		<div class="chips" aria-label="Total scores">
+			{#each view.players as p (p.id)}
+				<span class="chip" class:active={p.id === current}>
+					<span class="dot" style="background: {avatarColor(p.id)}"></span>{p.name}
+					<strong>{p.total}</strong>
+				</span>
+			{/each}
+		</div>
+		<div class="tools">
+			<button
+				type="button"
+				class="icon-btn"
+				aria-label="Scores and history"
+				aria-pressed={panel === 'scores'}
+				onclick={() => (panel = panel === 'scores' ? 'none' : 'scores')}
+			>
+				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+					><path d="M4 16V9M10 16V4M16 16v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg
+				>
+			</button>
+			<button type="button" class="icon-btn" aria-label="Menu" onclick={() => (panel = 'menu')}>
+				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+					><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
+				>
+			</button>
+		</div>
+	</header>
+
+	<!-- Phones: every seat as an avatar; tap one to see that grid. -->
+	<nav class="seats" aria-label="Players" style="--n: {n}">
+		{#each view.players as p (p.id)}
+			<button type="button" class="seat" onclick={() => peek(p.id)} aria-label="See {p.name}'s cards">
+				<span class="ring" class:turn={p.id === current || p.id === focus}>
+					<span class="avatar" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
+				</span>
+				<span class="seat-name">{p.name}</span>
+				<span class="seat-total" class:active={p.id === current}>{p.total}</span>
+			</button>
+		{/each}
+	</nav>
+
+	<!-- Wider screens: everyone else's grid, next player first. -->
+	<section class="opponents" aria-label="Other players">
+		{#each others as p (p.id)}
+			<div class="opp" class:next={p.id === others[0]?.id && focus !== null}>
+				<div class="opp-head">
+					<span class="avatar sm" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
+					<span class="opp-name">{p.name}</span>
+					<span class="opp-score">showing <strong>{p.visible_score}</strong></span>
+				</div>
+				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} />
+				{#if hiddenCount(p.grid) <= 2 && hiddenCount(p.grid) > 0 && phase.phase === 'turn'}
+					<span class="warn">{hiddenCount(p.grid)} hidden left</span>
+				{/if}
+			</div>
+		{/each}
+	</section>
+
+	<section class="center" aria-label="Draw area">
+		{#if game.toast}
+			{#key game.toast.id}
+				<div class="toast {game.toast.tone}" role="status">{game.toast.text}</div>
+			{/key}
+		{/if}
+
+		<div class="piles">
+			<div class="pile">
+				<button
+					bind:this={deckEl}
+					type="button"
+					class="deck"
+					class:target={awaitingDraw}
+					disabled={!awaitingDraw}
+					aria-label="Draw from the deck, {view.deck_size} cards"
+					onclick={() => game.tapDeck()}
+				></button>
+				<span class="pile-label">Deck · {view.deck_size}</span>
+			</div>
+			<div class="pile">
+				<div class="spot" bind:this={discardEl} style:visibility={hideDiscard ? 'hidden' : null}>
+				{#if view.discard_top !== null}
+					{#key view.discard_size}
+						<div class="drop">
+							<Card
+								cell={{ kind: 'revealed', value: view.discard_top }}
+								width="var(--pw)"
+								target={awaitingDraw}
+								label={awaitingDraw
+									? `Take the ${view.discard_top} from the discard pile`
+									: `Discard pile, ${view.discard_top} on top`}
+								onclick={() => game.tapDiscard()}
+							/>
+						</div>
+					{/key}
+				{:else}
+					<Card cell={{ kind: 'empty' }} width="var(--pw)" />
+				{/if}
+				</div>
+				<span class="pile-label">Discard</span>
+			</div>
+			<div class="divider" aria-hidden="true"></div>
+			<div class="pile">
+				<div class="spot" bind:this={handEl} style:visibility={hideHand ? 'hidden' : null}>
+				{#if held}
+					{#key `${current}-${held.value}-${held.from}`}
+						<Card cell={{ kind: 'revealed', value: held.value }} width="var(--hw)" glow label="In hand: {held.value}" />
+					{/key}
+				{:else}
+					<div class="hand-slot" aria-hidden="true"></div>
+				{/if}
+				</div>
+				<span class="pile-label hand">In hand</span>
+			</div>
+		</div>
+
+		<div class="actions">
+			{#if held}
+				<button
+					type="button"
+					class="btn {game.mode === 'swap' ? 'btn-amber' : 'btn-navy'}"
+					aria-pressed={game.mode === 'swap'}
+					onclick={() => game.setMode('swap')}>Swap</button
+				>
+				<button
+					type="button"
+					class="btn {game.mode === 'flip' ? 'btn-amber' : 'btn-navy'}"
+					aria-pressed={game.mode === 'flip'}
+					disabled={held.from === 'discard'}
+					onclick={() => game.setMode('flip')}>Discard + flip</button
+				>
+			{/if}
+			<p class="prompt" aria-live="polite">{prompt}</p>
+		</div>
+	</section>
+
+	<section class="mine" bind:this={mineEl} aria-label={me ? `${me.name}'s cards` : 'Cards'}>
+		{#if me}
+			{#key me.id}
+				<Grid
+					player={me}
+					width="var(--cw)"
+					gap="var(--g)"
+					clearing={game.clearing}
+					hide={hideSlot}
+					{isTarget}
+					oncell={(r, c) => game.tapCell(me.id, r, c)}
+				/>
+			{/key}
+			<div class="me-foot">
+				<span class="avatar xs" style="background: {avatarColor(me.id)}">{initial(me.name)}</span>
+				<strong>{me.name}</strong>
+				<span>showing {me.visible_score} · total {me.total}</span>
+			</div>
+		{/if}
+	</section>
+</div>
+
+{#each flights as f (f.id)}
+	<div
+		class="flight"
+		aria-hidden="true"
+		style="left: {f.from.left}px; top: {f.from.top}px"
+		use:flyTo={f}
+	>
+		<Card cell={{ kind: 'revealed', value: f.value }} width="{f.from.width}px" />
+	</div>
+{/each}
+
+{#if panel === 'scores'}
+	<Sheet title="Scores" onclose={close}>
+		<Scores {view} history={game.history} log={game.log} />
+	</Sheet>
+{:else if panel === 'menu'}
+	<Sheet title="Menu" onclose={close}>
+		<div class="menu">
+			<button
+				type="button"
+				class="btn-ghost"
+				onclick={() => game.saveSettings({ muted: !game.settings.muted })}
+			>
+				Sound: {game.settings.muted ? 'off' : 'on'}
+			</button>
+			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
+			<button
+				type="button"
+				class="btn-ghost"
+				onclick={() => {
+					close();
+					game.home();
+				}}>Main menu</button
+			>
+			<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game now</button>
+		</div>
+	</Sheet>
+{:else if panel === 'rules'}
+	<Sheet title="How to play" onclose={close}>
+		<HowToPlay rules={view.rules} />
+	</Sheet>
+{:else if panel === 'end'}
+	<Sheet title="End the game now?" placement="center" onclose={close}>
+		<p class="confirm">
+			Everyone's cards are turned over and this round is added to the totals. Lowest total wins.
+		</p>
+		<div class="confirm-actions">
+			<button
+				type="button"
+				class="btn btn-coral"
+				onclick={() => {
+					close();
+					game.endNow();
+				}}>End game</button
+			>
+			<button type="button" class="btn btn-navy" onclick={close}>Keep playing</button>
+		</div>
+	</Sheet>
+{:else if panel === 'peek' && peekId !== null}
+	{@const p = view.players[peekId]}
+	<Sheet title="{p.name} · showing {p.visible_score}" onclose={close}>
+		<div class="peek">
+			<Grid player={p} width="min(64px, calc((100vw - 80px) / 4))" gap="6px" clearing={game.clearing} />
+			<p>Total {p.total} · {hiddenCount(p.grid)} face down</p>
+		</div>
+	</Sheet>
+{/if}
+
+{#if game.overlay === 'round' && view.last_round}
+	<RoundOver {view} result={view.last_round} onnext={() => game.nextRound()} />
+{:else if game.overlay === 'match'}
+	<MatchOver {view} onagain={() => game.playAgain()} onhome={() => game.home()} />
+{/if}
+
+<style>
+	.table {
+		--g: 8px;
+		--cw: min(calc((100vw - 56px) / 4), calc((100dvh - 350px) / 5.6), 112px);
+		--pw: calc(var(--cw) * 0.8);
+		--hw: var(--cw);
+		--ow: 0px;
+		position: relative;
+		height: 100dvh;
+		display: grid;
+		grid-template-rows: auto auto minmax(0, 1fr) auto;
+		grid-template-areas: 'head' 'seats' 'center' 'mine';
+		gap: 10px;
+		padding: max(12px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+		overflow: hidden;
+		background:
+			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
+			var(--bg);
+	}
+
+	header {
+		grid-area: head;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		min-height: 44px;
+	}
+
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.logo {
+		width: 30px;
+		height: 30px;
+		border-radius: 8px;
+	}
+
+	.round {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 15px;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+	}
+
+	.last {
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--ink);
+		background: var(--amber);
+		padding: 3px 8px;
+		border-radius: 999px;
+		animation: throb 1.6s ease-in-out infinite;
+	}
+
+	.chips {
+		display: none;
+		gap: 6px;
+		flex-wrap: wrap;
+		justify-content: center;
+		min-width: 0;
+	}
+
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 32px;
+		padding: 0 10px;
+		border-radius: 999px;
+		font-size: 13px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		white-space: nowrap;
+	}
+
+	.chip.active {
+		background: var(--amber);
+		color: var(--ink);
+		border-color: var(--amber);
+	}
+
+	.dot {
+		width: 8px;
+		height: 8px;
+		border-radius: 4px;
+	}
+
+	.tools {
+		display: flex;
+		gap: 8px;
+	}
+
+	/* ---- seats (phones) ---- */
+	.seats {
+		grid-area: seats;
+		display: flex;
+		justify-content: space-around;
+		gap: 4px;
+	}
+
+	.seat {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 3px;
+		min-width: 0;
+		flex: 1 1 0;
+		max-width: 84px;
+		padding: 0;
+		background: none;
+		border: 0;
+	}
+
+	.ring {
+		--ring: min(46px, calc((100vw - 32px) / var(--n) - 6px));
+		width: var(--ring);
+		height: var(--ring);
+		border-radius: 50%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background: var(--line);
+	}
+
+	.ring.turn {
+		background: conic-gradient(var(--amber) 0 70%, var(--line) 70% 100%);
+		animation: spin-ring 3s linear infinite;
+	}
+
+	.avatar {
+		width: calc(var(--ring, 46px) - 8px);
+		height: calc(var(--ring, 46px) - 8px);
+		border-radius: 50%;
+		border: 3px solid var(--bg);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: min(16px, calc(var(--ring, 46px) * 0.4));
+		color: var(--ink);
+		flex-shrink: 0;
+	}
+
+	.ring.turn .avatar {
+		animation: counter-spin 3s linear infinite;
+	}
+
+	.avatar.sm {
+		width: 26px;
+		height: 26px;
+		font-size: 12px;
+		border-width: 2px;
+	}
+
+	.avatar.xs {
+		width: 22px;
+		height: 22px;
+		font-size: 11px;
+		border-width: 0;
+	}
+
+	.seat-name {
+		font-size: 12px;
+		font-weight: 600;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.seat-total {
+		font-size: 12px;
+		font-weight: 700;
+		padding: 0 8px;
+		border-radius: 999px;
+		background: var(--surface);
+		color: var(--soft);
+	}
+
+	.seat-total.active {
+		background: var(--amber);
+		color: var(--ink);
+	}
+
+	/* ---- opponents (wide) ---- */
+	.opponents {
+		grid-area: seats;
+		display: none;
+		justify-content: center;
+		gap: 12px;
+	}
+
+	.opp {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 8px 10px;
+		border-radius: 14px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		min-width: 0;
+	}
+
+	.opp.next {
+		border-color: var(--line-2);
+	}
+
+	.opp-head {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+	}
+
+	.opp-name {
+		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		flex: 1;
+	}
+
+	.opp-score {
+		color: var(--muted);
+		white-space: nowrap;
+	}
+
+	.opp-score strong {
+		color: var(--text);
+	}
+
+	.warn {
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--coral);
+	}
+
+	/* ---- center ---- */
+	.center {
+		grid-area: center;
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 12px;
+		min-height: 0;
+	}
+
+	.toast {
+		position: absolute;
+		top: -4px;
+		left: 50%;
+		z-index: 5;
+		max-width: calc(100% - 16px);
+		padding: 8px 16px;
+		border-radius: 999px;
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 14px;
+		letter-spacing: 0.02em;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--ink);
+		animation: toast 2.4s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+	}
+
+	.toast.coral {
+		background: var(--coral);
+		box-shadow: 0 5px 0 var(--coral-d);
+	}
+	.toast.sky {
+		background: var(--sky);
+		box-shadow: 0 5px 0 var(--sky-d);
+	}
+	.toast.amber {
+		background: var(--amber);
+		box-shadow: 0 5px 0 var(--amber-d);
+	}
+	.toast.plain {
+		background: var(--text);
+		box-shadow: 0 5px 0 #8796b3;
+		font-family: var(--body);
+		font-weight: 600;
+	}
+
+	.piles {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.pile {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.pile-label {
+		font-size: 11px;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+
+	.pile-label.hand {
+		color: var(--amber);
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+
+	.deck {
+		width: var(--pw);
+		height: calc(var(--pw) * 1.4);
+		border-radius: calc(var(--pw) * 0.13);
+		background-color: #0e1a36;
+		background-image: var(--stratosphere);
+		border: 2px solid var(--line-2);
+		box-shadow:
+			3px 3px 0 #13203a,
+			4px 4px 0 var(--line-2),
+			7px 7px 0 #13203a,
+			8px 8px 0 var(--line-2);
+		padding: 0;
+		transition: transform 160ms ease;
+	}
+
+	.deck.target {
+		outline: 1.5px solid var(--amber);
+		outline-offset: 2px;
+	}
+
+	.deck.target:hover {
+		transform: translateY(-4px);
+	}
+
+	.drop {
+		display: flex;
+		animation: drop 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+	}
+
+	.divider {
+		width: 1px;
+		align-self: stretch;
+		margin: 0 clamp(10px, 4vw, 32px);
+		background: #24375e;
+	}
+
+	.spot {
+		display: flex;
+	}
+
+	.flight {
+		position: fixed;
+		z-index: 20;
+		pointer-events: none;
+		transform-origin: top left;
+	}
+
+	.hand-slot {
+		width: var(--hw);
+		height: calc(var(--hw) * 1.4);
+		border-radius: calc(var(--hw) * 0.13);
+		border: 2px dashed #24375e;
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		gap: 10px;
+		width: min(100%, 420px);
+		min-height: 52px;
+	}
+
+	.actions .btn {
+		flex: 1 1 0;
+		padding: 0 10px;
+		white-space: nowrap;
+		font-size: clamp(13px, 4vw, 16px);
+	}
+
+	.actions .btn:disabled {
+		opacity: 0.4;
+	}
+
+	.prompt {
+		flex-basis: 100%;
+		margin: 0;
+		text-align: center;
+		font-size: 15px;
+		color: var(--soft);
+	}
+
+	/* ---- my grid ---- */
+	.mine {
+		grid-area: mine;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.me-foot {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.me-foot strong {
+		color: var(--text);
+	}
+
+	/* ---- sheets ---- */
+	.menu {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.menu .btn-ghost {
+		width: 100%;
+		justify-content: flex-start;
+		height: 48px;
+		font-size: 15px;
+	}
+
+	.danger {
+		color: var(--coral) !important;
+		border-color: rgba(248, 113, 96, 0.5) !important;
+	}
+
+	.confirm {
+		margin: 0 0 16px;
+		color: var(--soft);
+		line-height: 1.5;
+	}
+
+	.confirm-actions {
+		display: flex;
+		gap: 10px;
+	}
+
+	.confirm-actions .btn {
+		flex: 1;
+	}
+
+	.peek {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.peek p {
+		margin: 0;
+		color: var(--muted);
+		font-size: 14px;
+	}
+
+	/* ---- wider screens: foldables, tablets, desktop ---- */
+	@media (min-width: 700px) {
+		.table {
+			--g: 12px;
+			--ow: clamp(12px, calc((100vw - 64px - (var(--opp-n) - 1) * 12px) / var(--opp-n) / 4.9), 36px);
+			--cw: min(calc((100dvh - 330px - var(--ow) * 4.2) / 5.5), calc((100vw - 64px) / 5), 120px);
+			--pw: calc(var(--cw) * 0.78);
+			--hw: calc(var(--cw) * 0.95);
+			padding: 16px 24px 16px;
+			gap: 14px;
+		}
+
+		.chips {
+			display: flex;
+		}
+
+		.seats {
+			display: none;
+		}
+
+		.opponents {
+			display: flex;
+		}
+
+		.center {
+			flex-direction: row;
+			gap: 28px;
+		}
+
+		.actions {
+			flex-direction: column;
+			width: 200px;
+			align-items: stretch;
+		}
+
+		.actions .btn {
+			flex: 0 0 auto;
+		}
+
+		.prompt {
+			text-align: left;
+			order: -1;
+		}
+	}
+
+	@keyframes toast {
+		0% {
+			opacity: 0;
+			transform: translate(-50%, -10px) rotate(-2deg) scale(0.7);
+		}
+		12% {
+			opacity: 1;
+			transform: translate(-50%, 0) rotate(-2deg) scale(1);
+		}
+		85% {
+			opacity: 1;
+			transform: translate(-50%, 0) rotate(-2deg) scale(1);
+		}
+		100% {
+			opacity: 0;
+			transform: translate(-50%, -6px) rotate(-2deg) scale(0.95);
+		}
+	}
+
+	@keyframes drop {
+		from {
+			transform: translateY(-16px) rotate(6deg);
+			opacity: 0;
+		}
+	}
+
+	@keyframes throb {
+		50% {
+			transform: scale(1.08);
+		}
+	}
+
+	@keyframes spin-ring {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	@keyframes counter-spin {
+		to {
+			transform: rotate(-360deg);
+		}
+	}
+</style>
