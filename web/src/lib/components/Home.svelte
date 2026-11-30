@@ -198,8 +198,8 @@
 		</label>
 
 		<div class="links">
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'house')}>House rules</button>
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>Rules</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'house')}>Game options</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>How to play</button>
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
 			{#if game.canInstall}
 				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install</button>
@@ -244,7 +244,7 @@
 {/if}
 
 {#if sheet === 'house'}
-	<Sheet title="House rules" onclose={() => (sheet = 'none')}>
+	<Sheet title="Game options" onclose={() => (sheet = 'none')}>
 		<div class="house">
 			<label class="field">
 				<span>Play to</span>

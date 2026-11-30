@@ -330,7 +330,7 @@
 					><path d="M4 16V9M10 16V4M16 16v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg
 				>
 			</button>
-			<button type="button" class="icon-btn" aria-label="Rules" onclick={() => (panel = 'rules')}>
+			<button type="button" class="icon-btn" aria-label="How to play" onclick={() => (panel = 'rules')}>
 				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
 					><path d="M7.4 7.4a2.6 2.6 0 1 1 3.7 2.4c-.7.3-1.1.9-1.1 1.6v.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" /><circle cx="10" cy="15.2" r="1.3" fill="currentColor" /></svg
 				>
@@ -522,7 +522,7 @@
 					Vibration: {game.settings.haptics ? 'on' : 'off'}
 				</button>
 			{/if}
-			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>Rules</button>
+			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
 			{#if online}
 				<button
 					type="button"

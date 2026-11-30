@@ -151,7 +151,7 @@
 	{/if}
 
 	<div class="links">
-		<button type="button" class="btn-ghost" onclick={() => (showRules = true)}>Rules</button>
+		<button type="button" class="btn-ghost" onclick={() => (showRules = true)}>How to play</button>
 		<button type="button" class="btn-ghost" onclick={() => game.leaveOnline(true)}>
 			{host ? 'Cancel' : 'Leave'}
 		</button>
