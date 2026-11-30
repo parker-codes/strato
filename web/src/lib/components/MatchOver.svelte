@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { GameView } from '../engine/types';
-	import { avatarColor, joinNames, standings } from '../game/logic';
+	import { avatarColor, joinNames, ordinal, standings } from '../game/logic';
 
 	interface Props {
 		view: GameView;
@@ -19,12 +19,15 @@
 	let shared = $state(false);
 
 	const me = $derived(view.players.find((p) => p.bot === null) ?? null);
+	// "2026-11-30" → "Nov 30"; parsed as local noon so no timezone shifts the day.
+	const day = $derived(
+		daily ? new Date(`${daily}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''
+	);
 
 	async function share() {
 		if (!me) return;
-		const others = view.players.filter((p) => p.id !== me.id).map((p) => p.name);
-		const won = view.winners.includes(me.id);
-		const text = `Strato daily deal ${daily}: I scored ${me.total} against ${others.join(' and ')}${won ? ' and won' : ''}. ${location.origin}${location.pathname}`;
+		const place = rows.findIndex((r) => r.id === me.id) + 1;
+		const text = `Strato Daily · ${day}\nScore ${me.total} · ${ordinal(place)} of ${view.players.length}\n${location.origin}${location.pathname}`;
 		try {
 			if (navigator.share) await navigator.share({ text });
 			else await navigator.clipboard.writeText(text);
@@ -83,10 +86,10 @@
 		<h1 id="match-title">{title}</h1>
 		<p class="sub">
 			{daily
-				? `Daily deal · ${daily}`
+				? `Daily · ${day}`
 				: view.ended_early
 					? 'Game ended early'
-					: `After ${view.round} ${view.round === 1 ? 'round' : 'rounds'}`} · lowest total wins
+					: `${view.round} ${view.round === 1 ? 'round' : 'rounds'}`}
 		</p>
 		<ol class="totals">
 			{#each rows as row, i (row.id)}

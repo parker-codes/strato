@@ -14,7 +14,7 @@
 	const max = $derived(Math.max(target, ...rows.map((r) => r.total)));
 </script>
 
-<p class="note">Game ends when anyone reaches {target}. Lowest total wins.</p>
+<p class="note">Play to {target} · lowest wins</p>
 
 <ol class="standings">
 	{#each rows as row (row.id)}

@@ -23,7 +23,7 @@
 </section>
 
 {#if players.length === 0}
-	<p class="empty">Finish a game to start your stats.</p>
+	<p class="empty">No games yet.</p>
 {:else}
 	{#each players as p (p.name)}
 		<section class="player">

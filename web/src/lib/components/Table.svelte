@@ -8,7 +8,7 @@
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
 	import Grid from './Grid.svelte';
-	import HowToPlay from './HowToPlay.svelte';
+	import RulesSheet from './RulesSheet.svelte';
 	import MatchOver from './MatchOver.svelte';
 	import RoundOver from './RoundOver.svelte';
 	import Scores from './Scores.svelte';
@@ -57,28 +57,17 @@
 			const next = game.view && focusPlayer(game.view);
 			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
 		}
-		if (blocker && online?.role !== 'host') return `Waiting for ${blocker.name} to come back…`;
+		if (blocker && online?.role !== 'host') return `Waiting for ${blocker.name}…`;
 		if (online && !myMove) {
-			if (phase.phase === 'flip_to_start') return 'Waiting for everyone to flip two cards…';
+			if (phase.phase === 'flip_to_start') return 'Waiting for everyone to flip…';
 			if (phase.phase === 'turn') return `${me.name}'s turn`;
 			return '';
 		}
-		// Online the grid on screen is yours whenever you can act, so speak to you directly.
-		const who = online ? 'Your turn' : me.name;
-		if (phase.phase === 'flip_to_start') {
-			const cards = flipsLeft === 1 ? 'one more card' : 'two cards';
-			return online ? `Flip ${cards}` : `${me.name}, flip ${cards}`;
-		}
-		if (awaitingDraw) {
-			return view.discard_top !== null
-				? `${who}: draw or take the ${view.discard_top}`
-				: `${who}: draw a card`;
-		}
-		if (held) {
-			return game.mode === 'flip'
-				? 'Tap a face-down card to flip it'
-				: `Tap a card to swap in the ${held.value}`;
-		}
+		// Pass-and-play needs the name so the right person picks up the phone.
+		const say = (text: string) => (online ? text : `${me.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
+		if (phase.phase === 'flip_to_start') return say(flipsLeft === 1 ? 'Flip one more' : 'Flip two cards');
+		if (awaitingDraw) return say(view.discard_top !== null ? `Draw or take the ${view.discard_top}` : 'Draw a card');
+		if (held) return game.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;
 		return '';
 	});
 
@@ -234,6 +223,11 @@
 					><path d="M4 16V9M10 16V4M16 16v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg
 				>
 			</button>
+			<button type="button" class="icon-btn" aria-label="Rules" onclick={() => (panel = 'rules')}>
+				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+					><path d="M7.4 7.4a2.6 2.6 0 1 1 3.7 2.4c-.7.3-1.1.9-1.1 1.6v.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" /><circle cx="10" cy="15.2" r="1.3" fill="currentColor" /></svg
+				>
+			</button>
 			<button type="button" class="icon-btn" aria-label="Menu" onclick={() => (panel = 'menu')}>
 				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
 					><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
@@ -351,11 +345,10 @@
 			<p class="prompt" aria-live="polite">{prompt}</p>
 			{#if blocker && online?.role === 'host'}
 				<div class="away-banner" role="status">
-					<span>{blocker.name} left the game.</span>
+					<span>{blocker.name} left</span>
 					<button type="button" class="btn btn-sky" onclick={() => game.standInFor(blocker.id)}>
-						Let a bot play for {blocker.name}
+						Bot takes over
 					</button>
-					<span class="sub">They get their seat back if they rejoin.</span>
 				</div>
 			{/if}
 		</div>
@@ -386,7 +379,7 @@
 	</section>
 </div>
 
-<p class="rotate">Turn your phone upright to play</p>
+<p class="rotate">Rotate to portrait</p>
 
 {#each flights as f (f.id)}
 	<div
@@ -422,7 +415,7 @@
 					Vibration: {game.settings.haptics ? 'on' : 'off'}
 				</button>
 			{/if}
-			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
+			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>Rules</button>
 			{#if online}
 				<button
 					type="button"
@@ -446,17 +439,15 @@
 				>
 			{/if}
 			{#if !online || online.role === 'host'}
-				<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game now</button>
+				<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game</button>
 			{/if}
 		</div>
 	</Sheet>
 {:else if panel === 'rules'}
-	<Sheet title="How to play" onclose={close}>
-		<HowToPlay rules={view.rules} />
-	</Sheet>
+	<RulesSheet rules={view.rules} onclose={close} />
 {:else if panel === 'leave'}
-	<Sheet title="Leave the game?" placement="center" onclose={close}>
-		<p class="confirm">Your phone is hosting, so leaving ends the game for everyone.</p>
+	<Sheet title="Leave?" placement="center" onclose={close}>
+		<p class="confirm">You're the host. Leaving ends the game for everyone.</p>
 		<div class="confirm-actions">
 			<button
 				type="button"
@@ -470,9 +461,9 @@
 		</div>
 	</Sheet>
 {:else if panel === 'end'}
-	<Sheet title="End the game now?" placement="center" onclose={close}>
+	<Sheet title="End game?" placement="center" onclose={close}>
 		<p class="confirm">
-			Everyone's cards are turned over and this round is added to the totals. Lowest total wins.
+			This round is scored as it stands. Lowest total wins.
 		</p>
 		<div class="confirm-actions">
 			<button
@@ -968,10 +959,6 @@
 		white-space: normal;
 	}
 
-	.away-banner .sub {
-		font-size: 12px;
-		color: var(--muted);
-	}
 
 	.prompt {
 		flex-basis: 100%;

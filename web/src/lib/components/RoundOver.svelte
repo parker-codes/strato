@@ -58,8 +58,9 @@
 
 		{#if result.doubled && finisher}
 			<p class="callout">
-				<strong>{finisher.name} went out first</strong> but didn't have the lowest score, so
-				{result.raw[finisher.id]} doubled to {result.scored[finisher.id]}.
+				<strong>{finisher.name}</strong> went out but wasn't lowest: {result.raw[finisher.id]} → {result.scored[
+					finisher.id
+				]}
 			</p>
 		{/if}
 
@@ -84,7 +85,7 @@
 		</ol>
 
 		<button bind:this={primary} type="button" class="btn {matchOver ? 'btn-amber' : 'btn-sky'} next" onclick={onnext}>
-			{matchOver ? 'See who won' : `Deal round ${result.round + 1}`}
+			{matchOver ? 'Final results' : `Deal round ${result.round + 1}`}
 		</button>
 	</div>
 </div>

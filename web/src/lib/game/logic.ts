@@ -70,3 +70,10 @@ export function initial(name: string): string {
 	const numbered = /^Player (\d)$/.exec(name);
 	return numbered ? numbered[1] : (Array.from(name.trim())[0] ?? '?').toUpperCase();
 }
+
+/** 1 → "1st", 2 → "2nd", 11 → "11th". */
+export function ordinal(n: number): string {
+	const tens = n % 100;
+	const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+	return `${n}${suffix}`;
+}

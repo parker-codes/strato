@@ -4,6 +4,7 @@
 	import { avatarColor, initial } from '../game/logic';
 	import { game } from '../game/store.svelte';
 	import { inviteLink } from '../net/protocol';
+	import RulesSheet from './RulesSheet.svelte';
 
 	const online = $derived(game.online!);
 	const host = $derived(online.role === 'host');
@@ -14,6 +15,7 @@
 	let copied = $state(false);
 	let error = $state<string | null>(null);
 	let slow = $state(false);
+	let showRules = $state(false);
 
 	$effect(() => {
 		// If the host isn't found quickly, say what usually fixes it.
@@ -24,7 +26,7 @@
 	});
 
 	async function share() {
-		const data = { title: 'Strato', text: `Join my Strato game. Code ${online.code}`, url: link };
+		const data = { title: 'Strato', text: `Play Strato with me. Room ${online.code}`, url: link };
 		try {
 			if (navigator.share) await navigator.share(data);
 			else {
@@ -50,16 +52,16 @@
 <main class="lobby">
 	<header>
 		<div class="mark logo" aria-hidden="true"></div>
-		<h1>{host ? 'Online game' : online.status === 'connecting' ? 'Joining…' : `${online.hostName}'s game`}</h1>
+		<h1>{host ? 'Lobby' : online.status === 'connecting' ? 'Joining…' : `${online.hostName}'s game`}</h1>
 	</header>
 
 	{#if online.status === 'connecting'}
 		<section class="card center">
 			<span class="label">Room</span>
 			<span class="code">{online.code}</span>
-			<p class="muted">Looking for the host…</p>
+			<p class="muted">Connecting…</p>
 			{#if slow}
-				<p class="hint">Still looking. Check the code, and make sure the host has Strato open.</p>
+				<p class="hint">Can't find this room. Check the code with the host.</p>
 			{/if}
 		</section>
 	{:else}
@@ -67,7 +69,7 @@
 			<section class="card invite">
 				<div class="qr" aria-label="QR code for the invite link" role="img">{@html qr}</div>
 				<div class="code-box">
-					<span class="label">Room code</span>
+					<span class="label">Room</span>
 					<span class="code">{online.code}</span>
 					<div class="row">
 						<button type="button" class="btn btn-sky small" onclick={share}>Invite</button>
@@ -75,13 +77,13 @@
 					</div>
 				</div>
 			</section>
-			<p class="note">Your phone is the host. Keep Strato open until the game is over.</p>
+			<p class="note">You're hosting. Keep Strato open until the game ends.</p>
 		{/if}
 
 		<section class="card">
 			<div class="row-head">
 				<h2>Players</h2>
-				<span class="muted">{online.seats.length} of 8</span>
+				<span class="muted">{online.seats.length}/8</span>
 			</div>
 			<ul class="seats">
 				{#each online.seats as seat, i (seat.name)}
@@ -128,14 +130,21 @@
 				{online.seats.length < 2 ? 'Waiting for players' : 'Start game'}
 			</button>
 		{:else}
-			<p class="note center-text">Waiting for {online.hostName} to start…</p>
+			<p class="note center-text">Waiting for {online.hostName}…</p>
 		{/if}
 	{/if}
 
-	<button type="button" class="btn-ghost leave" onclick={() => game.leaveOnline(true)}>
-		{host ? 'Cancel' : 'Leave'}
-	</button>
+	<div class="foot">
+		<button type="button" class="btn-ghost" onclick={() => (showRules = true)}>Rules</button>
+		<button type="button" class="btn-ghost" onclick={() => game.leaveOnline(true)}>
+			{host ? 'Cancel' : 'Leave'}
+		</button>
+	</div>
 </main>
+
+{#if showRules}
+	<RulesSheet rules={host ? game.settings.rules : undefined} onclose={() => (showRules = false)} />
+{/if}
 
 <style>
 	.lobby {
@@ -370,8 +379,10 @@
 		opacity: 0.5;
 	}
 
-	.leave {
+	.foot {
 		width: min(100%, 420px);
+		display: flex;
+		justify-content: space-between;
 	}
 
 	.error {
