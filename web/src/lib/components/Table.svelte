@@ -4,7 +4,8 @@
 	import { cubicIn, cubicOut } from 'svelte/easing';
 	import { fly as slide } from 'svelte/transition';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, faceUpCount, focusPlayer, hiddenCount, initial } from '../game/logic';
+	import { avatarColor, faceUpCount, focusPlayer, hiddenCount } from '../game/logic';
+	import PlayerIcon from './PlayerIcon.svelte';
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
 	import Grid from './Grid.svelte';
@@ -241,7 +242,7 @@
 		{#each view.players as p (p.id)}
 			<button type="button" class="seat" onclick={() => peek(p.id)} aria-label="See {p.name}'s cards">
 				<span class="ring" class:turn={p.id === current || p.id === focus}>
-					<span class="avatar" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
+					<span class="avatar" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 				</span>
 				<span class="seat-name">{p.name}</span>
 				{#if p.bot}<span class="bot-tag">bot</span>
@@ -257,7 +258,7 @@
 		{#each others as p (p.id)}
 			<div class="opp" class:next={p.id === others[0]?.id && focus !== null}>
 				<div class="opp-head">
-					<span class="avatar sm" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
+					<span class="avatar sm" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
 					<span class="opp-score">showing <strong>{p.visible_score}</strong></span>
 				</div>
@@ -368,7 +369,7 @@
 						oncell={(r, c) => game.tapCell(me.id, r, c)}
 					/>
 					<div class="me-foot">
-						<span class="avatar xs" style="background: {avatarColor(me.id)}">{initial(me.name)}</span>
+						<span class="avatar xs" style="background: {avatarColor(me.id)}"><PlayerIcon bot={me.bot !== null} /></span>
 						<strong>{me.name}</strong>
 						{#if me.bot}<span class="bot-tag inline">{me.bot} bot</span>{/if}
 						<span>showing {me.visible_score} · total {me.total}</span>

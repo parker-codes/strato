@@ -96,6 +96,24 @@
 		autoNamed = autoNamed.filter((_, j) => j !== i);
 	}
 
+	let adding = $state(false);
+
+	/** Online play is one person per phone: you host, bots come along, everyone else joins by code. */
+	function goOnline() {
+		adding = false;
+		const people = names.map((n, i) => ({ name: n.trim(), i })).filter(({ i }) => bots[i] === null);
+		if (people.slice(1).some((p) => p.name)) {
+			error = 'Online games are one person per phone';
+			return;
+		}
+		const host = people[0]?.name || game.settings.myName || '';
+		const seatBots = names.flatMap((_, i) => {
+			const bot = bots[i];
+			return bot ? [{ name: filled[i], bot }] : [];
+		});
+		game.hostOnline(host, seatBots);
+	}
+
 	function deal() {
 		error = game.start(filled, bots, rules, shuffle);
 	}
@@ -194,15 +212,22 @@
 				</div>
 			{/each}
 			{#if names.length < MAX}
-				<button type="button" class="add" onclick={() => add()}>Add player</button>
-				<button type="button" class="add" onclick={() => add('intermediate')}>Add bot</button>
+				{#if adding}
+					<div class="add-menu" role="group" aria-label="Add a player">
+						<button type="button" onclick={() => ((adding = false), add())}>This phone</button>
+						<button type="button" onclick={goOnline}>Online</button>
+						<button type="button" onclick={() => ((adding = false), add('intermediate'))}>Bot</button>
+					</div>
+				{:else}
+					<button type="button" class="add" onclick={() => (adding = true)}>Add player</button>
+				{/if}
 			{/if}
 		</div>
 
 		<label class="toggle">
 			<input type="checkbox" bind:checked={shuffle} />
 			<span class="switch" aria-hidden="true"></span>
-			<span>Random seats</span>
+			<span>Randomize seats</span>
 		</label>
 
 		<div class="links">
@@ -231,8 +256,8 @@
 				</small>
 			</button>
 			<button type="button" class="btn btn-navy daily" onclick={() => (sheet = 'online')}>
-				<span>Play online</span>
-				<small>Host or join</small>
+				<span>Join online</span>
+				<small>Enter a code</small>
 			</button>
 		</div>
 		{#if ios && !game.installed}
@@ -270,16 +295,12 @@
 		</div>
 	</Sheet>
 {:else if sheet === 'online'}
-	<Sheet title="Play online" onclose={() => (sheet = 'none')}>
+	<Sheet title="Join online" onclose={() => (sheet = 'none')}>
 		<div class="online">
 			<label class="field-col">
 				<span>Your name</span>
 				<input type="text" maxlength="14" autocomplete="nickname" placeholder="Name" bind:value={onlineName} />
 			</label>
-			<button type="button" class="btn btn-amber" onclick={() => ((sheet = 'none'), game.hostOnline(onlineName))}>
-				Host a game
-			</button>
-			<p class="or">or join</p>
 			<form
 				class="join"
 				onsubmit={(e) => {
@@ -465,6 +486,31 @@
 		font-size: 14px;
 	}
 
+	.add-menu {
+		grid-column: 1 / -1;
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 6px;
+		animation: pop 140ms ease both;
+	}
+
+	.add-menu button {
+		height: 44px;
+		border-radius: 12px;
+		border: 1px solid var(--line-2);
+		background: var(--surface);
+		color: var(--text);
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	@keyframes pop {
+		from {
+			opacity: 0;
+			transform: scale(0.96);
+		}
+	}
+
 	.toggle {
 		display: flex;
 		align-items: center;
@@ -574,13 +620,6 @@
 
 	.field-col input {
 		padding-right: 12px;
-	}
-
-	.or {
-		margin: 4px 0 0;
-		text-align: center;
-		font-size: 13px;
-		color: var(--muted);
 	}
 
 	.join {

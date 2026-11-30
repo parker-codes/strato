@@ -449,7 +449,8 @@ export class GameStore {
 	}
 
 	/** Opens a room this device hosts and shows its lobby. */
-	async hostOnline(name: string) {
+	/** Opens a room with this device as host; `bots` fill seats straight away. */
+	async hostOnline(name: string, bots: { name: string; bot: Difficulty }[] = []) {
 		const me = name.trim().slice(0, 14) || 'Host';
 		this.saveSettings({ myName: me });
 		this.leaveOnline();
@@ -457,11 +458,15 @@ export class GameStore {
 		this.engine = null;
 		write(SAVE_KEY, null);
 		const code = newRoomCode();
+		const seats: LobbySeat[] = [{ name: me, bot: null, host: true, online: true, key: this.myKey }];
+		for (const b of bots.slice(0, 7)) {
+			seats.push({ name: uniqueName(b.name, seats.map((s) => s.name)), bot: b.bot, online: true });
+		}
 		this.online = {
 			role: 'host',
 			code,
 			status: 'lobby',
-			seats: [{ name: me, bot: null, host: true, online: true, key: this.myKey }],
+			seats,
 			me: null,
 			connected: [],
 			hostName: me,

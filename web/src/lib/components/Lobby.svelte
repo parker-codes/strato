@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { renderSVG } from 'uqr';
 	import type { Difficulty } from '../engine/types';
-	import { avatarColor, initial } from '../game/logic';
+	import { avatarColor } from '../game/logic';
+	import PlayerIcon from './PlayerIcon.svelte';
 	import { game } from '../game/store.svelte';
 	import { inviteLink } from '../net/protocol';
 	import RulesSheet from './RulesSheet.svelte';
@@ -80,7 +81,7 @@
 			<p class="note">You're hosting. Keep Strato open until the game ends.</p>
 		{/if}
 
-		<section class="card">
+		<section class="card players">
 			<div class="row-head">
 				<h2>Players</h2>
 				<span class="muted">{online.seats.length}/8</span>
@@ -88,7 +89,7 @@
 			<ul class="seats">
 				{#each online.seats as seat, i (seat.name)}
 					<li>
-						<span class="avatar" style="background: {avatarColor(i)}">{initial(seat.name)}</span>
+						<span class="avatar" style="background: {avatarColor(i)}"><PlayerIcon bot={seat.bot !== null} /></span>
 						<span class="name">{seat.name}</span>
 						{#if seat.host}
 							<span class="tag">host</span>
@@ -189,6 +190,7 @@
 	}
 
 	.card {
+		flex-shrink: 0;
 		width: min(100%, 420px);
 		padding: 16px;
 		border-radius: 18px;
@@ -289,6 +291,9 @@
 	}
 
 	.seats {
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: none;
 		list-style: none;
 		margin: 0;
 		padding: 0;
@@ -389,5 +394,32 @@
 		margin: 0;
 		color: var(--coral);
 		font-size: 14px;
+	}
+
+	/* A full table of seats scrolls inside its card so the page itself never does. */
+	.players {
+		min-height: 0;
+		flex-shrink: 1;
+	}
+
+	@media (max-height: 700px) {
+		.lobby {
+			gap: 10px;
+			justify-content: flex-start;
+		}
+
+		.card {
+			padding: 12px;
+			gap: 8px;
+		}
+
+		.qr {
+			width: 100px;
+			height: 100px;
+		}
+
+		.seats li {
+			min-height: 38px;
+		}
 	}
 </style>
