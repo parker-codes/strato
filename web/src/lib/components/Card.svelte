@@ -10,8 +10,6 @@
 		dim?: boolean;
 		glow?: boolean;
 		label?: string;
-		/** Small corner numeral; turn off for thumbnail-sized cards. */
-		corner?: boolean;
 		onclick?: () => void;
 	}
 
@@ -22,7 +20,6 @@
 		dim = false,
 		glow = false,
 		label,
-		corner = true,
 		onclick
 	}: Props = $props();
 
@@ -69,7 +66,6 @@
 		onanimationend={() => (anim = '')}
 	>
 		{#if value !== null}
-			{#if corner}<span class="corner" aria-hidden="true">{value}</span>{/if}
 			<span class="num" class:underline aria-hidden="true">{value}</span>
 		{/if}
 	</button>
@@ -85,7 +81,6 @@
 		onanimationend={() => (anim = '')}
 	>
 		{#if value !== null}
-			{#if corner}<span class="corner" aria-hidden="true">{value}</span>{/if}
 			<span class="num" class:underline aria-hidden="true">{value}</span>
 		{/if}
 	</div>
@@ -125,13 +120,6 @@
 		text-underline-offset: calc(var(--w) * 0.06);
 	}
 
-	.corner {
-		position: absolute;
-		top: calc(var(--w) * 0.07);
-		left: calc(var(--w) * 0.1);
-		font-size: max(9px, calc(var(--w) * 0.16));
-		opacity: 0.85;
-	}
 
 	.hidden {
 		background-color: #0e1a36;

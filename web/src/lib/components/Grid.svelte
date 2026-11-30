@@ -8,7 +8,6 @@
 		width: string;
 		gap?: string;
 		clearing?: Clearing[];
-		corners?: boolean;
 		/** `"row-col"` of a slot to keep invisible while a card flies into it. */
 		hide?: string | null;
 		isTarget?: (row: number, col: number) => boolean;
@@ -20,7 +19,6 @@
 		width,
 		gap = '8px',
 		clearing = [],
-		corners = true,
 		hide = null,
 		isTarget,
 		oncell
@@ -40,7 +38,6 @@
 			<Card
 				{cell}
 				{width}
-				corner={corners}
 				target={isTarget?.(r, c) ?? false}
 				label={cell.kind === 'revealed'
 					? `${player.name}'s ${cell.value}, row ${r + 1} column ${c + 1}`
@@ -60,7 +57,7 @@
 				aria-hidden="true"
 				style="grid-row: {r + 1}; grid-column: {clear.col + 1}; --i: {r}"
 			>
-				<Card cell={{ kind: 'revealed', value: clear.value }} {width} corner={corners} />
+				<Card cell={{ kind: 'revealed', value: clear.value }} {width} />
 			</div>
 		{/each}
 	{/each}
