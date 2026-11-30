@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { cubicIn, cubicOut } from 'svelte/easing';
+	import { fly as slide } from 'svelte/transition';
 	import type { PlayerId } from '../engine/types';
 	import { avatarColor, faceUpCount, focusPlayer, hiddenCount, initial } from '../game/logic';
 	import { game, type Motion } from '../game/store.svelte';
@@ -63,6 +65,11 @@
 		if (game.mode === 'flip') return cell.kind === 'hidden';
 		return cell.kind !== 'empty';
 	}
+
+	// The table turns to the next player: the old grid slides off left as the new one arrives from the right.
+	const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const seatOut = { x: -120, duration: still ? 0 : 260, easing: cubicIn };
+	const seatIn = { x: 120, duration: still ? 0 : 340, delay: still ? 0 : 140, easing: cubicOut };
 
 	// ---- cards flying between deck, discard, hand and grid ----
 
@@ -320,22 +327,24 @@
 	<section class="mine" bind:this={mineEl} aria-label={me ? `${me.name}'s cards` : 'Cards'}>
 		{#if me}
 			{#key me.id}
-				<Grid
-					player={me}
-					width="var(--cw)"
-					gap="var(--g)"
-					clearing={game.clearing}
-					hide={hideSlot}
-					{isTarget}
-					oncell={(r, c) => game.tapCell(me.id, r, c)}
-				/>
+				<div class="seat-view" in:slide={seatIn} out:slide={seatOut}>
+					<Grid
+						player={me}
+						width="var(--cw)"
+						gap="var(--g)"
+						clearing={game.clearing}
+						hide={hideSlot}
+						{isTarget}
+						oncell={(r, c) => game.tapCell(me.id, r, c)}
+					/>
+					<div class="me-foot">
+						<span class="avatar xs" style="background: {avatarColor(me.id)}">{initial(me.name)}</span>
+						<strong>{me.name}</strong>
+						{#if me.bot}<span class="bot-tag inline">{me.bot} bot</span>{/if}
+						<span>showing {me.visible_score} · total {me.total}</span>
+					</div>
+				</div>
 			{/key}
-			<div class="me-foot">
-				<span class="avatar xs" style="background: {avatarColor(me.id)}">{initial(me.name)}</span>
-				<strong>{me.name}</strong>
-				{#if me.bot}<span class="bot-tag inline">{me.bot} bot</span>{/if}
-				<span>showing {me.visible_score} · total {me.total}</span>
-			</div>
 		{/if}
 	</section>
 </div>
@@ -839,6 +848,13 @@
 	/* ---- my grid ---- */
 	.mine {
 		grid-area: mine;
+		/* Outgoing and incoming players share one cell while they slide past each other. */
+		display: grid;
+		justify-items: center;
+	}
+
+	.seat-view {
+		grid-area: 1 / 1;
 		display: flex;
 		flex-direction: column;
 		align-items: center;

@@ -119,7 +119,7 @@ fn print_tournament() {
 
 #[test]
 fn each_level_beats_the_one_below() {
-    // Measured over 1,000 matches: 0.995, 0.872, 0.742. Thresholds leave room for strategy tweaks.
+    // Measured over 1,000 matches: 0.995, 0.872, 0.835. Thresholds leave room for strategy tweaks.
     assert!(
         win_share(NOVICE, Brain::Random, 300) > 0.9,
         "Novice vs random"
@@ -293,5 +293,31 @@ fn bot_seats_play_through_the_game_and_humans_are_left_alone() {
             .filter(|c| matches!(c, strato::CellView::Revealed { .. }))
             .count();
         assert_eq!(up, if p.bot.is_some() { 2 } else { 0 }, "{}", p.name);
+    }
+}
+
+#[test]
+fn master_will_not_throw_away_a_bad_draw_to_go_out_into_a_doubled_score() {
+    // Same table as above, but A draws a 12: discarding it and flipping the last card would end the round.
+    let mut game = GameBuilder::new(["A", "B"])
+        .grid(0, [[4, 4, 4, 4], [5, 5, 5, 5], [3, 3, 3, 9]])
+        .face_up_except(0, &[(2, 3)])
+        .grid(1, [[0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 2, 2]])
+        .face_up_except(1, &[(2, 2), (2, 3)])
+        .discard_top(10)
+        .draws(&[12])
+        .start_with(A)
+        .build()
+        .unwrap();
+    game.apply(A, Action::DrawFromDeck).unwrap();
+
+    assert_eq!(
+        strategy(&game, Difficulty::Intermediate),
+        Action::DiscardAndFlip { row: 2, col: 3 },
+        "Intermediate is expected to fall for it"
+    );
+    match strategy(&game, Difficulty::Master) {
+        Action::Swap { row, col } => assert_ne!((row, col), (2, 3), "Master went out"),
+        other => panic!("Master should swap into a face-up card, not {other:?}"),
     }
 }

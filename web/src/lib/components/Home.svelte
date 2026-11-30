@@ -25,10 +25,19 @@
 	}
 
 	/** Human → Novice → Intermediate → Master → Human. */
+	/** Seats whose name we filled in for a bot, so turning them back into a person can clear it. */
+	let autoNamed = $state<boolean[]>(initialNames.map(() => false));
+
 	function cycle(i: number) {
 		const next = KINDS[(KINDS.indexOf(bots[i]) + 1) % KINDS.length];
 		bots[i] = next;
-		if (next && !names[i].trim()) names[i] = botName();
+		if (next && !names[i].trim()) {
+			names[i] = botName();
+			autoNamed[i] = true;
+		} else if (!next && autoNamed[i]) {
+			names[i] = '';
+			autoNamed[i] = false;
+		}
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
@@ -50,12 +59,14 @@
 		if (names.length >= MAX) return;
 		names = [...names, bot ? botName() : ''];
 		bots = [...bots, bot];
+		autoNamed = [...autoNamed, bot !== null];
 	}
 
 	function remove(i: number) {
 		if (names.length <= MIN) return;
 		names = names.filter((_, j) => j !== i);
 		bots = bots.filter((_, j) => j !== i);
+		autoNamed = autoNamed.filter((_, j) => j !== i);
 	}
 
 	function deal() {
@@ -96,6 +107,7 @@
 						autocomplete="off"
 						placeholder="Player {i + 1}"
 						class:bot={bots[i] !== null}
+						oninput={() => (autoNamed[i] = false)}
 						bind:value={names[i]}
 					/>
 					<button

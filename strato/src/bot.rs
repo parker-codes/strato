@@ -197,10 +197,13 @@ impl<'a> Brain<'a> {
         };
         match (swap, flip, from) {
             (Some(((row, col), _)), _, Source::Discard) => Action::Swap { row, col },
-            (Some(((row, col), gain)), Some(_), Source::Deck) if gain >= keep_threshold => {
+            // A risky flip (going out into a doubling) raises the bar a flip has to clear.
+            (Some(((row, col), gain)), Some((_, risk)), Source::Deck)
+                if gain >= keep_threshold - risk =>
+            {
                 Action::Swap { row, col }
             }
-            (_, Some((row, col)), Source::Deck) => Action::DiscardAndFlip { row, col },
+            (_, Some(((row, col), _)), Source::Deck) => Action::DiscardAndFlip { row, col },
             (Some(((row, col), _)), None, _) => Action::Swap { row, col },
             (None, _, _) => options[0],
         }
@@ -234,8 +237,8 @@ impl<'a> Brain<'a> {
         best
     }
 
-    /// Which face-down card to turn up when throwing a drawn card away.
-    fn best_flip(&self) -> Option<(usize, usize)> {
+    /// Which face-down card to turn up when throwing a drawn card away, and that flip's going-out risk.
+    fn best_flip(&self) -> Option<((usize, usize), f64)> {
         let mut best: Option<((usize, usize), f64)> = None;
         for row in 0..ROWS {
             for col in 0..COLS {
@@ -252,7 +255,7 @@ impl<'a> Brain<'a> {
                 }
             }
         }
-        best.map(|(at, _)| at)
+        best.map(|((row, col), _)| ((row, col), self.going_out_risk(row, col)))
     }
 
     /// Extra value from completing (or setting up) a column of matching cards.

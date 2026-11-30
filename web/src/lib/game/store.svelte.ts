@@ -323,13 +323,13 @@ export class GameStore {
 
 	// ---- plumbing ----
 
-	private dispatch(player: PlayerId, action: Action) {
-		if (!this.engine) return;
+	private dispatch(player: PlayerId, action: Action): boolean {
+		if (!this.engine) return false;
 		const before = this.view;
 		const result = this.engine.apply(player, action);
 		if (!result.ok) {
 			this.showToast(result.error.message, 'plain');
-			return;
+			return false;
 		}
 		this.view = this.engine.view();
 		this.react(result.events, before);
@@ -339,6 +339,7 @@ export class GameStore {
 		const fresh = before?.phase.phase === 'round_over';
 		this.syncFocus(fresh, cleared ? 1600 : 1100);
 		this.persist();
+		return true;
 	}
 
 	private syncFocus(immediate: boolean, pause = 1100) {
@@ -375,7 +376,8 @@ export class GameStore {
 			() => {
 				if (this.busy || this.botToMove !== bot || !this.engine) return;
 				const action = this.engine.botAction(bot, Math.floor(Math.random() * 2 ** 32));
-				if (action) this.dispatch(bot, action);
+				// Never leave the table waiting on a bot that couldn't move; try again shortly.
+				if (!action || !this.dispatch(bot, action)) this.scheduleBot();
 			},
 			holding ? 950 : 700
 		);
