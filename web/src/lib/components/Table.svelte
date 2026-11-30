@@ -950,11 +950,12 @@
 		gap: 12px;
 	}
 
+	/* Room for the deck's stacked edge, so every label sits clear of its pile. */
 	.pile {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 4px;
+		gap: 12px;
 	}
 
 	.pile-label {
@@ -1286,7 +1287,6 @@
 		pointer-events: none;
 		color: var(--ink);
 		background: linear-gradient(90deg, transparent, var(--amber) 14%, var(--amber) 86%, transparent);
-		box-shadow: 0 6px 0 rgba(183, 134, 15, 0.55);
 	}
 
 	.banner strong {

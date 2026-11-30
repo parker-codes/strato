@@ -19,6 +19,8 @@
 	type Seat = { id: number; name: string; bot: Difficulty | null; auto: boolean };
 	let nextId = 0;
 	const initialNames = game.settings.names.length >= MIN ? [...game.settings.names] : ['', ''];
+	// The first seat is usually whoever owns the phone, so start it with their saved name.
+	if (!initialNames[0].trim() && !game.settings.bots[0]) initialNames[0] = game.settings.myName;
 	/** `auto`: we filled in the name for a bot, so turning it back into a person clears it. */
 	let seats = $state<Seat[]>(
 		initialNames.map((name, i) => ({ id: nextId++, name, bot: game.settings.bots[i] ?? null, auto: false }))
@@ -116,6 +118,8 @@
 	}
 
 	function deal() {
+		const first = seats.find((s) => s.bot === null)?.name.trim();
+		if (first) game.saveSettings({ myName: first });
 		error = game.start(
 			filled,
 			seats.map((s) => s.bot),

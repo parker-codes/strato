@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import type { Difficulty } from '../engine/types';
 
@@ -12,7 +13,20 @@
 	}
 
 	let { onperson, ononline, onlineLabel = 'Online', onbot }: Props = $props();
-	let choosingBot = $state(false);
+	/** closed: one Add player button; kinds: who to add; bot: which level. */
+	let step = $state<'closed' | 'kinds' | 'bot'>('closed');
+	let box = $state<HTMLDivElement>();
+
+	async function go(next: typeof step) {
+		step = next;
+		await tick();
+		box?.querySelector<HTMLElement>('.seg button:not(.back)')?.focus();
+	}
+
+	function pick(run: () => void) {
+		step = 'closed';
+		run();
+	}
 
 	const LEVELS: { level: Difficulty; label: string }[] = [
 		{ level: 'novice', label: 'Novice' },
@@ -23,37 +37,41 @@
 
 <svelte:window
 	onkeydown={(e) => {
-		if (choosingBot && e.key === 'Escape') choosingBot = false;
+		if (step !== 'closed' && e.key === 'Escape') step = 'closed';
+	}}
+	onpointerdown={(e) => {
+		if (step !== 'closed' && box && !box.contains(e.target as Node)) step = 'closed';
 	}}
 />
 
-<div class="add">
-	{#if choosingBot}
+<div class="add" bind:this={box}>
+	{#if step === 'closed'}
+		<button type="button" class="open" onclick={() => go('kinds')}>
+			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+				><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg
+			>
+			Add player
+		</button>
+	{:else if step === 'bot'}
 		<div class="seg" role="group" aria-label="Bot level" in:fly={{ x: 24, duration: 160 }}>
-			<button type="button" class="back" aria-label="Back" onclick={() => (choosingBot = false)}>
+			<button type="button" class="back" aria-label="Back" onclick={() => go('kinds')}>
 				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 					><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
 				>
 			</button>
 			{#each LEVELS as l (l.level)}
-				<button
-					type="button"
-					onclick={() => {
-						choosingBot = false;
-						onbot(l.level);
-					}}>{l.label}</button
-				>
+				<button type="button" onclick={() => pick(() => onbot(l.level))}>{l.label}</button>
 			{/each}
 		</div>
 	{:else}
-		<div class="seg" role="group" aria-label="Add a player" in:fly={{ x: -24, duration: 160 }}>
-			<span class="lead" aria-hidden="true">
-				<svg width="16" height="16" viewBox="0 0 16 16"
-					><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg
+		<div class="seg" role="group" aria-label="Add a player" in:fly={{ y: 8, duration: 160 }}>
+			<button type="button" class="back" aria-label="Cancel" onclick={() => (step = 'closed')}>
+				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
+					><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
 				>
-			</span>
+			</button>
 			{#if onperson}
-				<button type="button" onclick={onperson}>
+				<button type="button" onclick={() => pick(onperson)}>
 					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 						><circle cx="8" cy="5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7" /><path
 							d="M2.8 14c.6-2.8 2.7-4.3 5.2-4.3s4.6 1.5 5.2 4.3"
@@ -67,7 +85,7 @@
 				</button>
 			{/if}
 			{#if ononline}
-				<button type="button" onclick={ononline}>
+				<button type="button" onclick={() => pick(ononline)}>
 					<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 						><path
 							d="M2 6.2a8.5 8.5 0 0 1 12 0M4.2 8.6a5.3 5.3 0 0 1 7.6 0M6.4 11a2.2 2.2 0 0 1 3.2 0"
@@ -80,7 +98,7 @@
 					{onlineLabel}
 				</button>
 			{/if}
-			<button type="button" onclick={() => (choosingBot = true)}>
+			<button type="button" onclick={() => go('bot')}>
 				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 					><rect x="2.5" y="5" width="11" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.7" /><path
 						d="M8 2v3"
@@ -110,7 +128,14 @@
 		overflow: hidden;
 	}
 
-	.lead,
+	.open {
+		grid-area: 1 / 1;
+		height: 46px;
+		border-radius: 14px;
+		border: 1px dashed #3b5285;
+		border-left: 1px dashed #3b5285;
+	}
+
 	.back {
 		flex: 0 0 40px;
 		display: flex;
