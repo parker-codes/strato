@@ -3,6 +3,7 @@ use rand_chacha::rand_core::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
+use crate::bot::Difficulty;
 use crate::card::Card;
 use crate::error::{RuleError, SetupError};
 use crate::rules::{Rules, MAX_PLAYERS, MIN_PLAYERS};
@@ -150,6 +151,33 @@ pub(crate) struct Player {
     pub(crate) name: String,
     pub(crate) spread: Spread,
     pub(crate) total: i32,
+    /// Set when a computer plays this seat.
+    #[serde(default)]
+    pub(crate) bot: Option<Difficulty>,
+}
+
+/// Who sits in a seat when a game is set up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seat {
+    pub name: String,
+    #[serde(default)]
+    pub bot: Option<Difficulty>,
+}
+
+impl Seat {
+    pub fn human(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            bot: None,
+        }
+    }
+
+    pub fn bot(name: impl Into<String>, difficulty: Difficulty) -> Self {
+        Self {
+            name: name.into(),
+            bot: Some(difficulty),
+        }
+    }
 }
 
 /// The full game state. It holds the deck order, so only the device running the game should see it;
@@ -184,10 +212,39 @@ impl Game {
 
     /// Like [`Game::new`], but seats players in a random order drawn from `seed`.
     pub fn new_shuffled(names: Vec<String>, rules: Rules, seed: u64) -> Result<Self, SetupError> {
-        let mut game = Self::empty(names, rules, seed)?;
-        game.players.shuffle(&mut game.rng);
+        Self::with_seats(
+            names.into_iter().map(Seat::human).collect(),
+            rules,
+            seed,
+            true,
+        )
+    }
+
+    /// Seats humans and bots, optionally in a random order drawn from `seed`, and deals the first round.
+    pub fn with_seats(
+        seats: Vec<Seat>,
+        rules: Rules,
+        seed: u64,
+        shuffle: bool,
+    ) -> Result<Self, SetupError> {
+        let bots: Vec<Option<Difficulty>> = seats.iter().map(|s| s.bot).collect();
+        let mut game = Self::empty(seats.into_iter().map(|s| s.name).collect(), rules, seed)?;
+        for (player, bot) in game.players.iter_mut().zip(bots) {
+            player.bot = bot;
+        }
+        if shuffle {
+            game.players.shuffle(&mut game.rng);
+        }
         game.start_round(&mut Vec::new());
         Ok(game)
+    }
+
+    /// The move a bot seat would make now, or `None` if `player` is human or has nothing to do.
+    /// The bot sees only [`Game::view`]; `seed` makes its choice repeatable.
+    pub fn bot_action(&self, player: PlayerId, seed: u64) -> Option<Action> {
+        let difficulty = self.players.get(player.0)?.bot?;
+        let mut rng = ChaCha8Rng::seed_from_u64(seed);
+        crate::bot::decide(&self.view(), player, difficulty, &mut rng).map(|d| d.action)
     }
 
     /// Checks a deserialized game for impossible state, so a damaged or edited save can't panic later.
@@ -215,7 +272,9 @@ impl Game {
                 return corrupt("the last round is inconsistent");
             }
         }
-        if self.previous_finisher.is_some_and(|p| !seated(p)) || !self.winners.iter().all(|&p| seated(p)) {
+        if self.previous_finisher.is_some_and(|p| !seated(p))
+            || !self.winners.iter().all(|&p| seated(p))
+        {
             return corrupt("a player reference is out of range");
         }
         // Keeps scoring arithmetic far from overflow.
@@ -253,6 +312,7 @@ impl Game {
             players: names
                 .into_iter()
                 .map(|name| Player {
+                    bot: None,
                     name,
                     spread: Spread::default(),
                     total: 0,

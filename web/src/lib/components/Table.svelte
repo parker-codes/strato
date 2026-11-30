@@ -20,8 +20,10 @@
 	const focus = $derived(game.focus);
 	const me = $derived(focus !== null ? view.players[focus] : null);
 	const current = $derived(phase.phase === 'turn' ? phase.player : null);
+	/** A bot is playing the grid on screen; nothing is tappable for it. */
+	const botTurn = $derived(game.isBot(focus) && !game.busy);
 	const held = $derived(phase.phase === 'turn' && !game.busy ? phase.held : null);
-	const awaitingDraw = $derived(phase.phase === 'turn' && !held && !game.busy);
+	const awaitingDraw = $derived(phase.phase === 'turn' && !held && !game.busy && !botTurn);
 	/** Everyone else, starting with whoever plays next. */
 	const others = $derived(
 		focus === null
@@ -32,6 +34,7 @@
 
 	const prompt = $derived.by(() => {
 		if (!me) return '';
+		if (botTurn) return `${me.name} is thinking…`;
 		if (game.busy) {
 			const next = game.view && focusPlayer(game.view);
 			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
@@ -53,7 +56,7 @@
 	});
 
 	function isTarget(row: number, col: number): boolean {
-		if (!me || game.busy) return false;
+		if (!me || game.busy || botTurn) return false;
 		const cell = me.grid[row][col];
 		if (phase.phase === 'flip_to_start') return cell.kind === 'hidden' && flipsLeft > 0;
 		if (!held) return false;
@@ -214,6 +217,7 @@
 					<span class="avatar" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
 				</span>
 				<span class="seat-name">{p.name}</span>
+				{#if p.bot}<span class="bot-tag">bot</span>{/if}
 				<span class="seat-total" class:active={p.id === current}>{p.total}</span>
 			</button>
 		{/each}
@@ -225,7 +229,7 @@
 			<div class="opp" class:next={p.id === others[0]?.id && focus !== null}>
 				<div class="opp-head">
 					<span class="avatar sm" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
-					<span class="opp-name">{p.name}</span>
+					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
 					<span class="opp-score">showing <strong>{p.visible_score}</strong></span>
 				</div>
 				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} />
@@ -294,7 +298,7 @@
 		</div>
 
 		<div class="actions">
-			{#if held}
+			{#if held && !botTurn}
 				<button
 					type="button"
 					class="btn {game.mode === 'swap' ? 'btn-amber' : 'btn-navy'}"
@@ -329,6 +333,7 @@
 			<div class="me-foot">
 				<span class="avatar xs" style="background: {avatarColor(me.id)}">{initial(me.name)}</span>
 				<strong>{me.name}</strong>
+				{#if me.bot}<span class="bot-tag inline">{me.bot} bot</span>{/if}
 				<span>showing {me.visible_score} · total {me.total}</span>
 			</div>
 		{/if}
@@ -588,6 +593,19 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.bot-tag {
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--violet);
+		line-height: 1;
+	}
+
+	.bot-tag.inline {
+		margin-left: 6px;
 	}
 
 	.seat-total {

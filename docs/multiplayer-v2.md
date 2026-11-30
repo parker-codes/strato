@@ -1,6 +1,6 @@
 # Strato v2: remote play and bots
 
-Status: proposal, not built. v1 is pass-and-play on one device.
+Status: bots are built (see `strato/src/bot.rs` and `strato/tests/bots.rs`). Remote play is still a proposal; v1 is pass-and-play on one device.
 
 ## What v2 needs to do
 
@@ -59,6 +59,6 @@ Bots live in the engine (`strato::bot`) so they're testable in Rust and run iden
 
 ## Suggested order
 
-1. **Bots, locally** (v1.1): useful on their own (one human against bots), and they shake out the seat model.
+1. ~~**Bots, locally** (v1.1)~~: done. Measured head-to-head over 1,000 matches: Novice beats random play 99.5%, Intermediate beats Novice 87%, Master beats Intermediate 74%.
 2. **Play by link** (v2): action-log format, seat claiming, share sheet, opening and replaying a link, "waiting for Kai" state.
 3. **Live play with Trystero** (v2.1): same log, password-protected rooms, play-by-link as the fallback.

@@ -18,18 +18,28 @@ docs/          This file and the multiplayer/bots plan
 - Events (`card_flipped`, `swapped`, `column_cleared`, `round_ended`, …) describe what happened, in order, so the UI can animate and narrate without diffing state.
 - `GameBuilder` (in the library, used by tests) builds games with stacked grids, draws and totals.
 
-Module map: `game.rs` (state machine), `spread.rs` (a player's 3×4 grid), `rules.rs` (deck mix and house rules), `view.rs` (public view), `error.rs`, `builder.rs`, `card.rs`.
+Module map: `game.rs` (state machine), `spread.rs` (a player's 3×4 grid), `rules.rs` (deck mix and house rules), `view.rs` (public view), `bot.rs` (computer players), `error.rs`, `builder.rs`, `card.rs`.
+
+### Bots
+
+`bot::decide(view, seat, difficulty, rng)` picks a move from the public `GameView` only, so bots can't see the deck. Seats are set up with `Game::with_seats` (`Seat::human` / `Seat::bot`). A seat's difficulty is part of the saved game and shows in `PlayerView::bot`, and `Game::bot_action(seat, seed)` is the one-call entry point the app uses.
+
+- **Novice:** about 35% of its decisions are random legal moves, and otherwise it plays a simple greedy strategy.
+- **Intermediate:** greedy, with column completion, valuing a hidden card at the deck average, and about 8% random moves.
+- **Master:** never blunders. It counts cards, values pairs that could become a column, and won't go out when it would likely be doubled.
+
+`strato/tests/bots.rs` checks that every bot move is legal, that each level beats the one below over seeded tournaments, that blunder rates stay in band, and a set of hand-built situations.
 
 ## WebAssembly bridge (`strato-wasm/`)
 
-`WasmGame` wraps `Game`: `new(setup_json)`, `load(saved)`, `save()`, `apply(seat, action_json)`, `view()`, `legal_actions()`. Errors are thrown as `{ code, message }` JSON strings. Every value crosses the boundary as JSON, which keeps the TypeScript side a thin typed layer (`web/src/lib/engine/`).
+`WasmGame` wraps `Game`: `new(setup_json)` (with an optional `bots` list matching `names`), `load(saved)`, `save()`, `apply(seat, action_json)`, `view()`, `legal_actions()`, `bot_action(seat, seed)`. Errors are thrown as `{ code, message }` JSON strings. Every value crosses the boundary as JSON, which keeps the TypeScript side a thin typed layer (`web/src/lib/engine/`).
 
 Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg/`, which is git-ignored.
 
 ## Web app (`web/`)
 
 - `src/lib/engine/`: TypeScript types mirroring the engine's JSON, plus the `Engine` class around `WasmGame`.
-- `src/lib/game/store.svelte.ts`: the single app store (Svelte 5 runes). It turns taps into engine actions, reacts to events (sounds, toasts, history lines, card flights, column-clear ghosts), persists the game, and holds a short hand-off pause so each player sees their move land before the next player's grid appears.
+- `src/lib/game/store.svelte.ts`: the single app store (Svelte 5 runes). It turns taps into engine actions, reacts to events (sounds, toasts, history lines, card flights, column-clear ghosts), persists the game, and holds a short hand-off pause so each player sees their move land before the next player's grid appears. When a bot is up, it waits a moment and plays the bot's move; taps on a bot's seat are ignored. Dealing the next round is always left to a human.
 - `src/lib/game/logic.ts`: pure helpers (whose grid is shown, standings, colours).
 - `src/lib/audio/sfx.ts`: Web Audio synthesized sounds. They are stand-ins for CC0 files (Kenney, uisfx) and can be swapped without touching callers.
 - `src/lib/components/`: `Table` (the game screen, plus card-flight animations), `Card`, `Grid`, `Home`, `RoundOver`, `MatchOver`, `Scores`, `Sheet`, `HowToPlay`.

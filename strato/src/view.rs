@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::bot::Difficulty;
 use crate::game::{Game, Phase, PlayerId, RoundResult, Source, TurnStep};
 use crate::rules::Rules;
 use crate::spread::CellView;
@@ -47,6 +48,9 @@ pub struct PlayerView {
     pub grid: Vec<Vec<CellView>>,
     pub visible_score: i32,
     pub total: i32,
+    /// Set when a computer plays this seat.
+    #[serde(default)]
+    pub bot: Option<Difficulty>,
 }
 
 impl Game {
@@ -78,6 +82,7 @@ impl Game {
                     grid: p.spread.view(),
                     visible_score: p.spread.visible_score(),
                     total: p.total,
+                    bot: p.bot,
                 })
                 .collect(),
             deck_size: self.deck.len(),

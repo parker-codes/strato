@@ -10,7 +10,7 @@ beforeAll(async () => {
 });
 
 function create(names: string[], seed = 1, shuffle = false): Engine {
-	const engine = Engine.create({ names, rules: DEFAULT_RULES, seed, shuffle_seats: shuffle });
+	const engine = Engine.create({ names, bots: [], rules: DEFAULT_RULES, seed, shuffle_seats: shuffle });
 	if (isEngineError(engine)) throw new Error(engine.message);
 	return engine;
 }
@@ -97,7 +97,46 @@ describe('engine through WebAssembly', () => {
 	});
 
 	it('rejects bad setups with the engine message', () => {
-		const engine = Engine.create({ names: ['Solo'], rules: DEFAULT_RULES, seed: 1, shuffle_seats: false });
+		const engine = Engine.create({
+			names: ['Solo'],
+			bots: [],
+			rules: DEFAULT_RULES,
+			seed: 1,
+			shuffle_seats: false
+		});
 		expect(isEngineError(engine) && engine.code).toBe('player_count');
+	});
+
+	it('lets bot seats play themselves alongside a human', () => {
+		const engine = Engine.create({
+			names: ['Ana', 'Nova', 'Kai'],
+			bots: [null, 'novice', 'master'],
+			rules: DEFAULT_RULES,
+			seed: 3,
+			shuffle_seats: true
+		});
+		if (isEngineError(engine)) throw new Error(engine.message);
+		const human = engine.view().players.find((p) => p.bot === null)!.id;
+		expect(engine.botAction(human, 1)).toBeNull();
+		const random = rng(9);
+		let steps = 0;
+		while (engine.view().phase.phase !== 'match_over' && steps++ < 20_000) {
+			if (engine.view().phase.phase === 'round_over') {
+				// Dealing the next round is always a human's tap.
+				expect(engine.botAction(1, steps)).toBeNull();
+				expect(engine.apply(human, { type: 'start_next_round' }).ok).toBe(true);
+				continue;
+			}
+			const legal = engine.legalActions();
+			const [actor] = legal[0];
+			const action =
+				engine.view().players[actor].bot !== null
+					? engine.botAction(actor, steps)
+					: legal.filter(([p]) => p === actor)[Math.floor(random() * legal.length) % legal.filter(([p]) => p === actor).length][1];
+			expect(action).not.toBeNull();
+			expect(legal.some(([p, a]) => p === actor && JSON.stringify(a) === JSON.stringify(action))).toBe(true);
+			expect(engine.apply(actor, action!).ok).toBe(true);
+		}
+		expect(engine.view().phase.phase).toBe('match_over');
 	});
 });

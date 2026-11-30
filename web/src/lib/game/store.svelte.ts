@@ -5,6 +5,7 @@ import {
 	isEngineError,
 	loadEngine,
 	type Action,
+	type Difficulty,
 	type GameEvent,
 	type GameView,
 	type PlayerId,
@@ -39,6 +40,8 @@ export type Motion =
 export interface Settings {
 	muted: boolean;
 	names: string[];
+	/** Lines up with `names`; null means a human. */
+	bots: (Difficulty | null)[];
 	shuffleSeats: boolean;
 	rules: Rules;
 }
@@ -53,6 +56,7 @@ interface Saved {
 const DEFAULT_SETTINGS: Settings = {
 	muted: false,
 	names: ['', ''],
+	bots: [null, null],
 	shuffleSeats: true,
 	rules: DEFAULT_RULES
 };
@@ -83,9 +87,16 @@ function cleanSettings(raw: unknown): Settings {
 	const names = Array.isArray(s.names)
 		? s.names.filter((n): n is string => typeof n === 'string').slice(0, 8)
 		: [];
+	const levels: (Difficulty | null)[] = ['novice', 'intermediate', 'master'];
+	const kept = names.length >= 2 ? names : DEFAULT_SETTINGS.names;
+	const bots = kept.map((_, i) => {
+		const b = Array.isArray(s.bots) ? s.bots[i] : null;
+		return levels.includes(b ?? null) ? (b ?? null) : null;
+	});
 	return {
 		muted: s.muted === true,
-		names: names.length >= 2 ? names : DEFAULT_SETTINGS.names,
+		names: kept,
+		bots,
 		shuffleSeats: s.shuffleSeats !== false,
 		rules: { ...DEFAULT_RULES, ...(s.rules && typeof s.rules === 'object' ? s.rules : {}) }
 	};
@@ -119,6 +130,20 @@ export class GameStore {
 	/** True during that hand-off pause; taps are ignored. */
 	busy = $state(false);
 	private focusTimer: ReturnType<typeof setTimeout> | undefined;
+	private botTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** True when a computer plays this seat. */
+	isBot(player: PlayerId | null | undefined): boolean {
+		return player !== null && player !== undefined && !!this.view?.players[player]?.bot;
+	}
+
+	/** The bot whose move it is, if any; humans are never waited on here. */
+	get botToMove(): PlayerId | null {
+		const phase = this.view?.phase;
+		if (!phase || this.overlay !== 'none' || this.screen !== 'game') return null;
+		const actor = phase.phase === 'turn' ? phase.player : phase.phase === 'flip_to_start' ? this.focus : null;
+		return this.isBot(actor) ? actor : null;
+	}
 
 	async init() {
 		await loadEngine();
@@ -134,16 +159,23 @@ export class GameStore {
 		write(SETTINGS_KEY, this.settings);
 	}
 
-	start(names: string[], rules: Rules, shuffleSeats: boolean): string | null {
+	start(
+		names: string[],
+		bots: (Difficulty | null)[],
+		rules: Rules,
+		shuffleSeats: boolean
+	): string | null {
+		if (bots.length && bots.every((b) => b !== null)) return 'Add at least one human player.';
 		const setup: Setup = {
 			names,
+			bots,
 			rules,
 			shuffle_seats: shuffleSeats,
 			seed: Math.floor(Math.random() * 2 ** 32)
 		};
 		const engine = Engine.create(setup);
 		if (isEngineError(engine)) return engine.message;
-		this.saveSettings({ names, rules, shuffleSeats });
+		this.saveSettings({ names, bots, rules, shuffleSeats });
 		this.resetTransient();
 		this.engine = engine;
 		this.setup = setup;
@@ -151,8 +183,8 @@ export class GameStore {
 		this.log = [];
 		this.mode = 'swap';
 		this.view = engine.view();
-		this.syncFocus(true);
 		this.screen = 'game';
+		this.syncFocus(true);
 		this.persist();
 		return null;
 	}
@@ -178,11 +210,13 @@ export class GameStore {
 		const phase = this.view.phase.phase;
 		this.overlay = phase === 'match_over' ? 'match' : phase === 'round_over' ? 'round' : 'none';
 		this.screen = 'game';
+		this.scheduleBot();
 		return true;
 	}
 
 	/** Cancels pending timers and visual leftovers so they can't leak into another game or screen. */
 	private resetTransient() {
+		clearTimeout(this.botTimer);
 		clearTimeout(this.overlayTimer);
 		clearTimeout(this.toastTimer);
 		clearTimeout(this.focusTimer);
@@ -194,7 +228,7 @@ export class GameStore {
 
 	playAgain() {
 		if (!this.setup) return;
-		this.start(this.setup.names, this.setup.rules, this.setup.shuffle_seats);
+		this.start(this.setup.names, this.setup.bots ?? [], this.setup.rules, this.setup.shuffle_seats);
 	}
 
 	home() {
@@ -214,14 +248,14 @@ export class GameStore {
 	// ---- player intents ----
 
 	tapDeck() {
-		if (this.busy) return;
+		if (this.busy || this.botToMove !== null) return;
 		const phase = this.view?.phase;
 		if (phase?.phase !== 'turn' || phase.held) return;
 		this.dispatch(phase.player, { type: 'draw_from_deck' });
 	}
 
 	tapDiscard() {
-		if (this.busy) return;
+		if (this.busy || this.botToMove !== null) return;
 		const phase = this.view?.phase;
 		if (phase?.phase !== 'turn') return;
 		if (!phase.held) {
@@ -242,7 +276,7 @@ export class GameStore {
 
 	tapCell(player: PlayerId, row: number, col: number) {
 		const view = this.view;
-		if (!view || this.busy) return;
+		if (!view || this.busy || this.isBot(player)) return;
 		const phase = view.phase;
 		if (phase.phase === 'flip_to_start') {
 			if (player !== this.focus) return;
@@ -320,13 +354,31 @@ export class GameStore {
 		if (immediate || this.focus === null || next === null || next === this.focus) {
 			this.focus = next;
 			this.busy = false;
+			this.scheduleBot();
 			return;
 		}
 		this.busy = true;
 		this.focusTimer = setTimeout(() => {
 			this.focus = next;
 			this.busy = false;
+			this.scheduleBot();
 		}, pause);
+	}
+
+	/** If a bot is up, let it "think" for a moment, then play its move. */
+	private scheduleBot() {
+		clearTimeout(this.botTimer);
+		const bot = this.botToMove;
+		if (bot === null || !this.engine) return;
+		const holding = this.view?.phase.phase === 'turn' && this.view.phase.held !== null;
+		this.botTimer = setTimeout(
+			() => {
+				if (this.busy || this.botToMove !== bot || !this.engine) return;
+				const action = this.engine.botAction(bot, Math.floor(Math.random() * 2 ** 32));
+				if (action) this.dispatch(bot, action);
+			},
+			holding ? 950 : 700
+		);
 	}
 
 	private react(events: GameEvent[], before: GameView | null) {
