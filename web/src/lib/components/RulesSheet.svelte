@@ -13,7 +13,9 @@
 	<div class="rules">
 		<section>
 			<h3>Goal</h3>
-			<p>Lowest total wins. The game ends when someone reaches {rules?.target_score ?? 100}.</p>
+			<p>
+				Lowest total wins. The game ends when someone reaches {rules ? rules.target_score : 'the target score'}.
+			</p>
 		</section>
 
 		<section>

@@ -448,7 +448,6 @@ export class GameStore {
 		});
 	}
 
-	/** Opens a room this device hosts and shows its lobby. */
 	/** Opens a room with this device as host; `bots` fill seats straight away. */
 	async hostOnline(name: string, bots: { name: string; bot: Difficulty }[] = []) {
 		const me = name.trim().slice(0, 14) || 'Host';

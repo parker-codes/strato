@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import type { Difficulty, Rules } from '../engine/types';
 	import { cleanCode, isCode } from '../net/protocol';
 	import { game } from '../game/store.svelte';
@@ -30,11 +30,12 @@
 		return BOT_NAMES.find((n) => !taken.has(n)) ?? 'Bot';
 	}
 
-	/** Human → Novice → Intermediate → Master → Human. */
 	/** Seats whose name we filled in for a bot, so turning them back into a person can clear it. */
 	let autoNamed = $state<boolean[]>(initialNames.map(() => false));
 
+	/** Human → Novice → Intermediate → Master → Human. */
 	function cycle(i: number) {
+		error = null;
 		const next = KINDS[(KINDS.indexOf(bots[i]) + 1) % KINDS.length];
 		bots[i] = next;
 		if (next && !names[i].trim()) {
@@ -83,6 +84,8 @@
 	});
 
 	function add(bot: Difficulty | null = null) {
+		adding = false;
+		error = null;
 		if (names.length >= MAX) return;
 		names = [...names, bot ? botName() : ''];
 		bots = [...bots, bot];
@@ -90,6 +93,7 @@
 	}
 
 	function remove(i: number) {
+		error = null;
 		if (names.length <= MIN) return;
 		names = names.filter((_, j) => j !== i);
 		bots = bots.filter((_, j) => j !== i);
@@ -97,21 +101,36 @@
 	}
 
 	let adding = $state(false);
+	let addMenu = $state<HTMLDivElement>();
+	let confirmOnline = $state(false);
+
+	async function openAdd() {
+		adding = true;
+		await tick();
+		addMenu?.querySelector('button')?.focus();
+	}
 
 	/** Online play is one person per phone: you host, bots come along, everyone else joins by code. */
-	function goOnline() {
+	function goOnline(confirmed = false) {
 		adding = false;
-		const people = names.map((n, i) => ({ name: n.trim(), i })).filter(({ i }) => bots[i] === null);
-		if (people.slice(1).some((p) => p.name)) {
+		error = null;
+		const named = names.filter((n, i) => bots[i] === null && n.trim()).map((n) => n.trim());
+		if (named.length > 1) {
 			error = 'Online games are one person per phone';
 			return;
 		}
-		const host = people[0]?.name || game.settings.myName || '';
+		// Hosting replaces the saved game, so check before throwing it away.
+		if (game.hasSave && !confirmed) {
+			confirmOnline = true;
+			return;
+		}
+		confirmOnline = false;
 		const seatBots = names.flatMap((_, i) => {
 			const bot = bots[i];
 			return bot ? [{ name: filled[i], bot }] : [];
 		});
-		game.hostOnline(host, seatBots);
+		game.saveSettings({ rules: { ...rules }, shuffleSeats: shuffle });
+		game.hostOnline(named[0] || game.settings.myName || '', seatBots);
 	}
 
 	function deal() {
@@ -212,15 +231,21 @@
 				</div>
 			{/each}
 			{#if names.length < MAX}
-				{#if adding}
-					<div class="add-menu" role="group" aria-label="Add a player">
-						<button type="button" onclick={() => ((adding = false), add())}>This phone</button>
-						<button type="button" onclick={goOnline}>Online</button>
-						<button type="button" onclick={() => ((adding = false), add('intermediate'))}>Bot</button>
-					</div>
-				{:else}
-					<button type="button" class="add" onclick={() => (adding = true)}>Add player</button>
-				{/if}
+				<div class="add-slot">
+					<button
+						type="button"
+						class="add"
+						aria-expanded={adding}
+						onclick={() => (adding ? (adding = false) : openAdd())}>Add player</button
+					>
+					{#if adding}
+						<div class="add-menu" role="group" aria-label="Add a player" bind:this={addMenu}>
+							<button type="button" onclick={() => add()}>This phone</button>
+							<button type="button" onclick={() => goOnline()}>Online</button>
+							<button type="button" onclick={() => add('intermediate')}>Bot</button>
+						</div>
+					{/if}
+				</div>
 			{/if}
 		</div>
 
@@ -265,6 +290,25 @@
 		{/if}
 	</form>
 </main>
+
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key === 'Escape' && adding) adding = false;
+	}}
+	onpointerdown={(e) => {
+		if (adding && !(e.target as Element).closest('.add-slot')) adding = false;
+	}}
+/>
+
+{#if confirmOnline}
+	<Sheet title="Play online?" placement="center" onclose={() => (confirmOnline = false)}>
+		<p class="confirm">This ends your saved game.</p>
+		<div class="confirm-actions">
+			<button type="button" class="btn btn-amber" onclick={() => goOnline(true)}>Play online</button>
+			<button type="button" class="btn btn-navy" onclick={() => (confirmOnline = false)}>Cancel</button>
+		</div>
+	</Sheet>
+{/if}
 
 {#if sheet === 'house'}
 	<Sheet title="House rules" onclose={() => (sheet = 'none')}>
@@ -486,12 +530,46 @@
 		font-size: 14px;
 	}
 
+	.add-slot {
+		position: relative;
+		display: grid;
+	}
+
+	/* Floats over what's below so opening it never makes the page taller. */
 	.add-menu {
-		grid-column: 1 / -1;
+		position: absolute;
+		z-index: 5;
+		top: calc(100% + 6px);
+		right: 0;
+		width: min(300px, calc(100vw - 32px));
+		padding: 6px;
+		border-radius: 16px;
+		background: var(--surface-2);
+		border: 1px solid var(--line-2);
+		box-shadow: 0 16px 32px rgba(0, 0, 0, 0.45);
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		gap: 6px;
+		transform-origin: top right;
 		animation: pop 140ms ease both;
+	}
+
+	/* In the left column the menu opens rightwards. */
+	.players > .add-slot:nth-child(odd) .add-menu {
+		right: auto;
+		left: 0;
+		transform-origin: top left;
+	}
+
+	.confirm {
+		margin: 0 0 16px;
+		color: var(--soft);
+	}
+
+	.confirm-actions {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px;
 	}
 
 	.add-menu button {
@@ -678,11 +756,28 @@
 
 	@media (max-height: 680px) {
 		.home {
-			gap: 12px;
+			gap: 10px;
 		}
 
 		.setup {
-			gap: 10px;
+			gap: 9px;
+		}
+
+		.players {
+			gap: 6px;
+		}
+
+		input[type='text'],
+		.add {
+			height: 40px;
+		}
+
+		h1 {
+			font-size: 40px;
+		}
+
+		.big {
+			width: 40px;
 		}
 	}
 
