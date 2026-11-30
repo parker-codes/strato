@@ -13,18 +13,21 @@
 	import AddSeat from './AddSeat.svelte';
 	import { avatarColor } from '../game/logic';
 
-	const MIN = 2;
+	/** You can drop to one seat while setting up; a game still needs two. */
+	const MIN = 1;
+	const TO_START = 2;
 	const MAX = 8;
 
 	type Seat = { id: number; name: string; bot: Difficulty | null; auto: boolean };
 	let nextId = 0;
-	const initialNames = game.settings.names.length >= MIN ? [...game.settings.names] : ['', ''];
-	// The first seat is usually whoever owns the phone, so start it with their saved name.
-	if (!initialNames[0].trim() && !game.settings.bots[0]) initialNames[0] = game.settings.myName;
+	// Last game's bots and named people come back; seats that were only "Player 2" placeholders don't.
+	const restored = game.settings.names
+		.map((name, i) => ({ name, bot: game.settings.bots[i] ?? null }))
+		.filter((s) => s.bot || (s.name.trim() && !/^Player \d+$/.test(s.name.trim())));
+	// There's always someone on this phone, starting with the owner's saved name.
+	if (!restored.some((s) => s.bot === null)) restored.unshift({ name: game.settings.myName, bot: null });
 	/** `auto`: we filled in the name for a bot, so turning it back into a person clears it. */
-	let seats = $state<Seat[]>(
-		initialNames.map((name, i) => ({ id: nextId++, name, bot: game.settings.bots[i] ?? null, auto: false }))
-	);
+	let seats = $state<Seat[]>(restored.map((s) => ({ id: nextId++, name: s.name, bot: s.bot, auto: false })));
 
 	const KINDS: (Difficulty | null)[] = [null, 'novice', 'intermediate', 'master'];
 	// iOS has no install prompt; people add the app from Safari's Share menu instead.
@@ -208,7 +211,9 @@
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-		<button type="submit" class="btn btn-amber deal">Start game</button>
+		<button type="submit" class="btn btn-amber deal" disabled={seats.length < TO_START}>
+			{seats.length < TO_START ? 'Add a player to start' : 'Start game'}
+		</button>
 		<div class="modes">
 			<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
 				<span>Daily deal</span>
@@ -392,7 +397,7 @@
 
 	.players {
 		flex: 0 1 auto;
-		min-height: 104px;
+		min-height: 54px;
 		overflow-y: auto;
 		scrollbar-width: none;
 		display: flex;

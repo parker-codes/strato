@@ -5,7 +5,7 @@
 	import { fade, fly as slide } from 'svelte/transition';
 	import { sfx } from '../audio/sfx';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount } from '../game/logic';
+	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout } from '../game/logic';
 	import PlayerIcon from './PlayerIcon.svelte';
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
@@ -23,7 +23,23 @@
 	const phase = $derived(view.phase);
 	const n = $derived(view.players.length);
 	const focus = $derived(game.focus);
-	const me = $derived(focus !== null ? view.players[focus] : null);
+	/** Whose move it is (or whose opening flips are due). */
+	const actor = $derived(focus !== null ? view.players[focus] : null);
+	let vw = $state(typeof window !== 'undefined' ? innerWidth : 400);
+	let vh = $state(typeof window !== 'undefined' ? innerHeight : 800);
+	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
+	const layout = $derived(tableLayout(vw, vh, n));
+	let lastPerson: PlayerId | null = null;
+	const home = $derived.by(() => {
+		if (online) return online.me ?? focus;
+		// Pass-and-play: the big grid moves between people, never to a bot.
+		if (focus !== null && !game.isBot(focus)) lastPerson = focus;
+		return lastPerson ?? view.players.find((p) => p.bot === null)?.id ?? focus;
+	});
+	// With every grid on screen the big one stays with this device's person; otherwise it follows the turn.
+	const mainId = $derived(layout.all ? home : focus);
+	/** The player whose grid fills the bottom of the screen. */
+	const me = $derived(mainId !== null ? view.players[mainId] : null);
 	const current = $derived(phase.phase === 'turn' ? phase.player : null);
 	/** A bot is playing the grid on screen; nothing is tappable for it. */
 	const botTurn = $derived(game.isBot(focus) && !game.busy);
@@ -32,13 +48,13 @@
 	const myMove = $derived(game.canAct);
 	const held = $derived(phase.phase === 'turn' && !game.busy ? phase.held : null);
 	const awaitingDraw = $derived(phase.phase === 'turn' && !held && myMove);
-	/** Everyone else, starting with whoever plays next. */
+	/** Everyone but the big grid, in seat order after it. */
 	const others = $derived(
-		focus === null
+		mainId === null
 			? view.players
-			: Array.from({ length: n - 1 }, (_, i) => view.players[(focus + 1 + i) % n])
+			: Array.from({ length: n - 1 }, (_, i) => view.players[(mainId + 1 + i) % n])
 	);
-	const flipsLeft = $derived(me ? 2 - faceUpCount(me.grid) : 0);
+	const flipsLeft = $derived(actor ? 2 - faceUpCount(actor.grid) : 0);
 
 	/** Someone who left and is holding the game up: their turn, or their opening flips. */
 	const blocker = $derived.by(() => {
@@ -52,9 +68,9 @@
 	});
 
 	const prompt = $derived.by(() => {
-		if (!me || game.dealing) return '';
+		if (!actor || game.dealing) return '';
 		if (online?.status === 'away') return `Waiting for ${online.hostName}…`;
-		if (botTurn) return `${me.name} is thinking…`;
+		if (botTurn) return `${actor.name} is thinking…`;
 		if (game.busy) {
 			const next = game.view && focusPlayer(game.view);
 			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
@@ -62,11 +78,11 @@
 		if (blocker && online?.role !== 'host') return `Waiting for ${blocker.name}…`;
 		if (online && !myMove) {
 			if (phase.phase === 'flip_to_start') return 'Waiting for everyone to flip…';
-			if (phase.phase === 'turn') return `${me.name}'s turn`;
+			if (phase.phase === 'turn') return `${actor.name}'s turn`;
 			return '';
 		}
 		// Pass-and-play needs the name so the right person picks up the phone.
-		const say = (text: string) => (online ? text : `${me.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
+		const say = (text: string) => (online ? text : `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
 		if (phase.phase === 'flip_to_start') return say(flipsLeft === 1 ? 'Flip one more' : 'Flip two cards');
 		if (awaitingDraw) return say(view.discard_top !== null ? `Draw or take the ${view.discard_top}` : 'Draw a card');
 		if (held) return game.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;
@@ -74,7 +90,7 @@
 	});
 
 	function isTarget(row: number, col: number): boolean {
-		if (!me || !myMove) return false;
+		if (!me || !myMove || me.id !== focus) return false;
 		const cell = me.grid[row][col];
 		if (phase.phase === 'flip_to_start') return cell.kind === 'hidden' && flipsLeft > 0;
 		if (!held) return false;
@@ -100,6 +116,7 @@
 	let flights = $state<Flight[]>([]);
 	let hideHand = $state(false);
 	let hideDiscard = $state(false);
+	/** A grid slot waiting for a card in flight: `player:row-col`. */
 	let hideSlot = $state<string | null>(null);
 	let deckEl = $state<HTMLElement>();
 	let discardEl = $state<HTMLElement>();
@@ -116,7 +133,7 @@
 		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		if (m.kind === 'draw') hideHand = true;
 		if (m.kind === 'swap') {
-			hideSlot = `${m.row}-${m.col}`;
+			hideSlot = `${m.player}:${m.row}-${m.col}`;
 			hideDiscard = true;
 		}
 		if (m.kind === 'discard') hideDiscard = true;
@@ -127,7 +144,13 @@
 			const from = m.from === 'deck' ? deckEl?.getBoundingClientRect() : discard;
 			fly(m.value, from, hand, () => (hideHand = false));
 		} else if (m.kind === 'swap') {
-			const slot = mineEl?.querySelector<HTMLElement>(`[data-cell="${m.row}-${m.col}"]`)?.getBoundingClientRect();
+			// The card goes to the mover's own grid, wherever it is on screen.
+			const grid = [...document.querySelectorAll<HTMLElement>('.table .grid[data-player]')].find(
+				(g) => g.dataset.player === String(m.player) && g.getClientRects().length > 0
+			);
+			const slot = (grid ?? mineEl)
+				?.querySelector<HTMLElement>(`[data-cell="${m.row}-${m.col}"]`)
+				?.getBoundingClientRect();
 			fly(m.placed, hand, slot, () => (hideSlot = null));
 			fly(m.discarded, slot, discard, () => (hideDiscard = false));
 		} else {
@@ -170,8 +193,15 @@
 
 	onMount(() => {
 		game.onMotion = (m) => void launch(m);
-		return () => (game.onMotion = null);
+		return () => {
+			game.onMotion = null;
+			// Deal and riffle cards live on <body>; don't leave any behind on another screen.
+			for (const el of document.querySelectorAll('.deal-ghost')) el.remove();
+		};
 	});
+
+	/** The slot to keep empty in `id`'s grid while its card is still flying. */
+	const hiddenFor = (id: PlayerId) => (hideSlot?.startsWith(`${id}:`) ? hideSlot.slice(hideSlot.indexOf(':') + 1) : null);
 
 	let dealt = 0;
 	$effect(() => {
@@ -192,19 +222,11 @@
 		const late = performance.now() - game.dealAt;
 		const cx = from.left + from.width / 2;
 		const cy = from.top + from.height / 2;
-		sfx.shuffle();
-		deck.animate(
-			[
-				{ transform: 'none' },
-				{ transform: 'translateX(-10px) rotate(-7deg)' },
-				{ transform: 'translateX(10px) rotate(7deg)' },
-				{ transform: 'translateX(-8px) rotate(-5deg)' },
-				{ transform: 'translateX(8px) rotate(5deg)' },
-				{ transform: 'translateY(-6px) scale(1.04)' },
-				{ transform: 'none' }
-			],
-			{ duration: Math.max(200, DEAL.shuffle - 80 - late), easing: 'ease-in-out' }
-		);
+		// A table that mounts late joins the riffle partway rather than skipping it.
+		if (late < DEAL.shuffle - 300) {
+			sfx.shuffle(Math.max(0, RIFFLE.start - late) / 1000);
+			riffle(deck, from, late);
+		}
 		const gap = dealGap(n);
 		const root = deck.closest('.table') ?? document;
 		// Look each seat's grid and ring up once, by data attribute rather than a built selector.
@@ -252,6 +274,50 @@
 		}
 	}
 
+	// Riffle timing (ms) within DEAL.shuffle: split into two packets, then cards fall back in turn.
+	const RIFFLE = { split: 260, start: 340, step: 48, fall: 80, cards: 12 };
+
+	/** Two packets of card backs split off the deck and fall back together, alternating sides. */
+	function riffle(deck: HTMLElement, from: DOMRect, late: number) {
+		const total = DEAL.shuffle;
+		const at = (ms: number) => Math.min(1, ms / total);
+		deck.style.visibility = 'hidden';
+		let left = RIFFLE.cards;
+		for (let i = 0; i < RIFFLE.cards; i++) {
+			const el = document.createElement('div');
+			el.className = 'deal-ghost';
+			Object.assign(el.style, {
+				left: `${from.left}px`,
+				top: `${from.top}px`,
+				width: `${from.width}px`,
+				height: `${from.height}px`
+			});
+			document.body.append(el);
+			const side = i % 2 ? 1 : -1;
+			const lift = -i * 0.7;
+			const out = `translate(${side * from.width * 0.72}px, ${lift - 6}px) rotate(${side * 9}deg)`;
+			const home = `translate(0, ${lift}px) rotate(${((i % 3) - 1) * 1.5}deg)`;
+			const drop = RIFFLE.start + i * RIFFLE.step;
+			const animation = el.animate(
+				[
+					{ offset: 0, transform: `translate(0, ${lift}px)`, zIndex: 30 + i },
+					{ offset: at(RIFFLE.split), transform: out, zIndex: 30 + i },
+					{ offset: at(drop), transform: out, zIndex: 30 + i },
+					{ offset: at(drop + RIFFLE.fall), transform: home, zIndex: 60 + i },
+					{ offset: 0.9, transform: home, zIndex: 60 + i },
+					{ offset: 1, transform: `translate(0, ${lift}px) scale(1.03)`, zIndex: 60 + i }
+				],
+				{ duration: total, delay: -late, easing: 'ease-in-out', fill: 'both' }
+			);
+			const done = () => {
+				el.remove();
+				if (--left === 0) deck.style.visibility = '';
+			};
+			animation.onfinish = done;
+			animation.oncancel = done;
+		}
+	}
+
 	/** A loose card back flying from the deck to a seat that has no grid on screen. */
 	function ghost(from: DOMRect, to: DOMRect, delay: number) {
 		const el = document.createElement('div');
@@ -296,9 +362,12 @@
 
 <p class="visually-hidden" role="status" aria-live="polite">{game.toast?.text ?? ''}</p>
 
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
+
 <div
 	class="table"
-	style="--opp-n: {Math.max(1, others.length)}"
+	class:all={layout.all}
+	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px"
 	inert={panel !== 'none' || game.overlay !== 'none'}
 >
 	<header>
@@ -362,13 +431,13 @@
 	<!-- Wider screens: everyone else's grid, next player first. -->
 	<section class="opponents" aria-label="Other players">
 		{#each others as p (p.id)}
-			<div class="opp" class:next={p.id === others[0]?.id && focus !== null}>
+			<div class="opp" class:next={p.id === focus}>
 				<div class="opp-head">
 					<span class="avatar sm" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
-					<span class="opp-score">showing <strong>{p.visible_score}</strong></span>
+					<span class="opp-score" aria-label="showing {p.visible_score}"><span class="word">showing</span><strong>{p.visible_score}</strong></span>
 				</div>
-				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} />
+				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} hide={hiddenFor(p.id)} />
 				{#if hiddenCount(p.grid) <= 2 && hiddenCount(p.grid) > 0 && phase.phase === 'turn'}
 					<span class="warn">{hiddenCount(p.grid)} hidden left</span>
 				{/if}
@@ -470,7 +539,7 @@
 						width="var(--cw)"
 						gap="var(--g)"
 						clearing={game.clearing}
-						hide={hideSlot}
+						hide={hiddenFor(me.id)}
 						{isTarget}
 						oncell={(r, c) => game.tapCell(me.id, r, c)}
 					/>
@@ -617,14 +686,14 @@
 
 <style>
 	.table {
+		/* --cw and --ow come from tableLayout(), which also decides whether opponents' grids fit. */
 		--g: 8px;
-		--cw: max(28px, min(calc((100vw - 56px) / 4), calc((100dvh - 350px) / 5.6), 112px));
 		--pw: calc(var(--cw) * 0.8);
 		--hw: var(--cw);
-		--ow: 0px;
 		position: relative;
 		height: 100dvh;
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: auto auto minmax(0, 1fr) auto;
 		grid-template-areas: 'head' 'seats' 'center' 'mine';
 		gap: 10px;
@@ -635,11 +704,12 @@
 			var(--bg);
 	}
 
+	/* Equal side columns keep the score chips centred over the table whatever the brand and tools widths. */
 	header {
 		grid-area: head;
-		display: flex;
+		display: grid;
+		grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
 		align-items: center;
-		justify-content: space-between;
 		gap: 12px;
 		min-height: 44px;
 	}
@@ -675,9 +745,9 @@
 	}
 
 	.chips {
+		grid-column: 2;
 		display: none;
 		gap: 6px;
-		flex: 1 1 auto;
 		/* One row only: the card sizes assume a single-line header. */
 		flex-wrap: nowrap;
 		overflow: hidden;
@@ -711,6 +781,8 @@
 	}
 
 	.tools {
+		grid-column: 3;
+		justify-self: end;
 		display: flex;
 		gap: 8px;
 	}
@@ -848,7 +920,12 @@
 		gap: 12px;
 	}
 
+	/* Sized by the row, not its name line: 200px when there's room, shrinking to fit (never under its grid or
+	   150px), so long names can't push the row off screen. */
 	.opp {
+		container-type: inline-size;
+		flex: 0 1 200px;
+		min-width: max(calc(var(--ow) * 4 + 34px), 150px);
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -856,11 +933,12 @@
 		border-radius: 14px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		min-width: 0;
 	}
 
+	/* Whoever is moving right now. */
 	.opp.next {
-		border-color: var(--line-2);
+		border-color: var(--amber);
+		box-shadow: 0 0 0 1px var(--amber);
 	}
 
 	.opp-head {
@@ -871,6 +949,7 @@
 	}
 
 	.opp-name {
+		min-width: 0;
 		font-weight: 600;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -887,10 +966,30 @@
 		color: var(--text);
 	}
 
+	.opp-score .word {
+		margin-right: 4px;
+	}
+
+	/* Tight panels keep the name and number; the bot icon still says it's a bot. */
+	@container (max-width: 170px) {
+		.opp-score .word,
+		.opp-name .bot-tag {
+			display: none;
+		}
+	}
+
 	.warn {
 		font-size: 11px;
 		font-weight: 700;
 		color: var(--coral);
+	}
+
+	.table.all .seats {
+		display: none;
+	}
+
+	.table.all .opponents {
+		display: flex;
 	}
 
 	/* ---- center ---- */
@@ -1162,11 +1261,6 @@
 	@media (min-width: 700px) {
 		.table {
 			--g: 12px;
-			--ow: clamp(12px, calc((100vw - 64px - (var(--opp-n) - 1) * 12px) / var(--opp-n) / 4.9), 36px);
-			--cw: max(
-				28px,
-				min(calc((100dvh - 330px - var(--ow) * 4.2) / 5.5), calc((100vw - 64px) / 5), 120px)
-			);
 			--pw: calc(var(--cw) * 0.78);
 			--hw: calc(var(--cw) * 0.95);
 			padding: 16px 24px 16px;
@@ -1174,14 +1268,6 @@
 		}
 
 		.chips {
-			display: flex;
-		}
-
-		.seats {
-			display: none;
-		}
-
-		.opponents {
 			display: flex;
 		}
 

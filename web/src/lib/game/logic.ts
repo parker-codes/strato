@@ -74,7 +74,7 @@ export function ordinal(n: number): string {
 }
 
 /** Deal animation timing, shared by the table (which plays it) and the store (which waits for it). */
-export const DEAL = { shuffle: 750, fly: 420 };
+export const DEAL = { shuffle: 1300, fly: 420 };
 
 /** Gap between cards so a big table deals in about the same time as a small one. */
 export function dealGap(players: number): number {
@@ -83,4 +83,45 @@ export function dealGap(players: number): number {
 
 export function dealDuration(players: number): number {
 	return DEAL.shuffle + 12 * players * dealGap(players) + DEAL.fly + 100;
+}
+
+export interface TableLayout {
+	/** Every opponent's grid is on screen; otherwise opponents are avatars and the big grid follows the turn. */
+	all: boolean;
+	/** Card width in the big grid. */
+	cw: number;
+	/** Card width in opponents' grids (0 when they're avatars). */
+	ow: number;
+}
+
+// Heights (px) the table spends on everything but cards; measured from the layout in Table.svelte.
+// Narrow measures 265; the extra leaves room for phone safe areas so cards never cover the prompt.
+const NARROW_CHROME = 295; // header, pile labels, buttons, prompt, grid gaps and footer
+const WIDE_CHROME = 225; // the same with piles and buttons side by side (measures 201)
+const AVATAR_ROW = 88;
+const OPP_ROW_EXTRA = 60; // an opponent grid's name line, padding and gaps
+const MIN_OW = 22; // smallest opponent card whose number still reads
+const OPP_MIN_WIDTH = 150; // an opponent panel narrower than this can't show a name and score
+const KEEP = 0.85; // showing everyone may shrink your own cards by at most this much
+
+/**
+ * Whether every grid fits, and the card sizes either way. Opponent grids only appear when they
+ * can be read and your own cards stay close to the size they'd be with avatars.
+ */
+export function tableLayout(vw: number, vh: number, players: number): TableLayout {
+	const wide = vw >= 700;
+	const chrome = wide ? WIDE_CHROME : NARROW_CHROME;
+	// Rows of card height the big grid and the hand take up, in units of card width.
+	const rows = wide ? 5.5 : 5.6;
+	const widthCap = wide ? Math.min((vw - 64) / 5, 120) : Math.min((vw - 56) / 4, 112);
+	const size = (row: number) => Math.max(28, Math.min((vh - chrome - row) / rows, widthCap));
+
+	const single = size(AVATAR_ROW);
+	const opponents = players - 1;
+	const byWidth = Math.min(36, (vw - 64 - (opponents - 1) * 12) / opponents / 4.9);
+	const byHeight = (vh - chrome - KEEP * single * rows - OPP_ROW_EXTRA) / 4.2;
+	const ow = Math.min(byWidth, byHeight);
+	const rowWidth = opponents * Math.max(ow * 4 + 34, OPP_MIN_WIDTH) + (opponents - 1) * 12;
+	if (opponents < 1 || ow < MIN_OW || rowWidth > vw - 48) return { all: false, cw: single, ow: 0 };
+	return { all: true, cw: size(ow * 4.2 + OPP_ROW_EXTRA), ow };
 }
