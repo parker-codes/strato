@@ -1,433 +1,660 @@
-use std::rc::Rc;
+use rand::seq::SliceRandom;
+use rand_chacha::rand_core::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+use serde::{Deserialize, Serialize};
 
-use anyhow::Result;
-use rand::distributions::Alphanumeric;
-use rand::Rng;
-use thiserror::Error;
+use crate::card::Card;
+use crate::error::{RuleError, SetupError};
+use crate::rules::{Rules, MAX_PLAYERS, MIN_PLAYERS};
+use crate::spread::{positions, Spread, SPREAD_SIZE};
 
-use crate::card::{Deck, DiscardPile};
-use crate::player::{EndAction, Player, StartAction};
+/// A player's seat at the table, starting at 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PlayerId(pub usize);
 
-#[derive(Error, Debug, PartialEq)]
-pub enum GameStartupError {
-    #[error("The game has already been started.")]
-    GameAlreadyStarted,
-    #[error("Can't add players after the game has started.")]
-    PlayersListLocked,
-    #[error("Not enough players to start the game.")]
-    NotEnoughPlayers,
-    #[error(transparent)]
-    PlayerSpreadError(#[from] crate::card::SpreadActionError),
-    #[error("No more cards in the deck.")]
-    DeckEmpty,
+impl std::fmt::Display for PlayerId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
 }
 
-#[derive(Error, Debug, PartialEq)]
-pub enum PlayerTurnError {
-    #[error("Couldn't find a player with that ID.")]
-    PlayerDoesntExist,
-    #[error("The first player has already been determined.")]
-    NotDeterminingFirstPlayer,
-    #[error("You have already flipped your cards to determine who goes first.")]
-    TooManyCardsFlipped,
-    #[error("The game has not started yet.")]
-    GameNotStarted,
-    #[error("You can't start your turn when it is already started.")]
-    TurnAlreadyStarted,
-    #[error("You must start turn before you can end it.")]
-    TurnNotStarted,
-    #[error("It is not your turn.")]
-    NotYourTurn,
-    #[error(transparent)]
-    PlayerActionError(#[from] crate::player::PlayerActionError),
-    #[error(transparent)]
-    PlayerSpreadError(#[from] crate::card::SpreadActionError),
-    #[error("No more cards in the deck.")]
-    DeckEmpty,
-    #[error("No more cards in the discard pile.")]
-    DiscardPileEmpty,
+/// Everything a player can do. Rows and columns are 0-based.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    /// Before a round's first turn, everyone turns up two of their own cards.
+    FlipToStart {
+        row: usize,
+        col: usize,
+    },
+    DrawFromDeck,
+    TakeDiscard,
+    /// Put the held card into the grid; the card that was there goes to the discard pile.
+    Swap {
+        row: usize,
+        col: usize,
+    },
+    /// Discard the card drawn from the deck and turn up a face-down card instead.
+    DiscardAndFlip {
+        row: usize,
+        col: usize,
+    },
+    StartNextRound,
+    /// Stop the match now, e.g. when real-world time runs out. Any seated player may do it, in any phase.
+    /// A round in progress is revealed and scored without the finisher penalty; the lowest total wins.
+    /// Never listed by [`Game::legal_actions`], so bots don't end matches.
+    EndMatch,
 }
 
-#[derive(Debug, Clone)]
-pub struct StratoGame<'s> {
-    pub state: GameState,
-    pub context: GameContext,
-    subscriber: Option<Rc<Subscriber<'s>>>,
+/// Where the held card came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    Deck,
+    Discard,
 }
 
-impl<'s> StratoGame<'s> {
-    pub fn new() -> Self {
-        Self {
-            state: GameState::default(),
-            context: GameContext::default(),
-            subscriber: None,
+/// What happened, in order, so a UI can animate it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    RoundStarted {
+        round: u32,
+    },
+    CardFlipped {
+        player: PlayerId,
+        row: usize,
+        col: usize,
+        value: i8,
+    },
+    FirstPlayerChosen {
+        player: PlayerId,
+    },
+    TurnStarted {
+        player: PlayerId,
+    },
+    DrewFromDeck {
+        player: PlayerId,
+        value: i8,
+    },
+    TookDiscard {
+        player: PlayerId,
+        value: i8,
+    },
+    Swapped {
+        player: PlayerId,
+        row: usize,
+        col: usize,
+        placed: i8,
+        discarded: i8,
+    },
+    DiscardedHeld {
+        player: PlayerId,
+        value: i8,
+    },
+    ColumnCleared {
+        player: PlayerId,
+        col: usize,
+        value: i8,
+    },
+    DeckReshuffled {
+        size: usize,
+    },
+    LastRoundStarted {
+        finisher: PlayerId,
+    },
+    CardsRevealed {
+        player: PlayerId,
+    },
+    RoundEnded {
+        result: RoundResult,
+    },
+    MatchEnded {
+        winners: Vec<PlayerId>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoundResult {
+    pub round: u32,
+    /// Each player's grid total, by seat.
+    pub raw: Vec<i32>,
+    /// What each player scored after the finisher penalty.
+    pub scored: Vec<i32>,
+    /// `None` when the match was ended early mid-round.
+    pub finisher: Option<PlayerId>,
+    pub doubled: bool,
+    /// Match totals after this round.
+    pub totals: Vec<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub(crate) enum TurnStep {
+    AwaitingDraw,
+    Holding { card: Card, from: Source },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub(crate) enum Phase {
+    FlipToStart,
+    Turn { player: PlayerId, step: TurnStep },
+    RoundOver,
+    MatchOver,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Player {
+    pub(crate) name: String,
+    pub(crate) spread: Spread,
+    pub(crate) total: i32,
+}
+
+/// The full game state. It holds the deck order, so only the device running the game should see it;
+/// share [`Game::view`] with everyone else.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Game {
+    pub(crate) rules: Rules,
+    pub(crate) players: Vec<Player>,
+    /// Top of the deck is the last element.
+    pub(crate) deck: Vec<Card>,
+    /// Top of the discard pile is the last element.
+    pub(crate) discard: Vec<Card>,
+    pub(crate) phase: Phase,
+    pub(crate) round: u32,
+    pub(crate) finisher: Option<PlayerId>,
+    pub(crate) final_turns_left: usize,
+    pub(crate) previous_finisher: Option<PlayerId>,
+    pub(crate) last_round: Option<RoundResult>,
+    pub(crate) winners: Vec<PlayerId>,
+    #[serde(default)]
+    pub(crate) ended_early: bool,
+    pub(crate) rng: ChaCha8Rng,
+}
+
+impl Game {
+    /// Shuffles with `seed` and deals the first round. The same seed and actions replay the same game.
+    pub fn new(names: Vec<String>, rules: Rules, seed: u64) -> Result<Self, SetupError> {
+        let mut game = Self::empty(names, rules, seed)?;
+        game.start_round(&mut Vec::new());
+        Ok(game)
+    }
+
+    /// Like [`Game::new`], but seats players in a random order drawn from `seed`.
+    pub fn new_shuffled(names: Vec<String>, rules: Rules, seed: u64) -> Result<Self, SetupError> {
+        let mut game = Self::empty(names, rules, seed)?;
+        game.players.shuffle(&mut game.rng);
+        game.start_round(&mut Vec::new());
+        Ok(game)
+    }
+
+    /// True when the match was stopped with [`Action::EndMatch`] rather than reaching the target score.
+    pub fn ended_early(&self) -> bool {
+        self.ended_early
+    }
+
+    pub(crate) fn empty(names: Vec<String>, rules: Rules, seed: u64) -> Result<Self, SetupError> {
+        if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&names.len()) {
+            return Err(SetupError::PlayerCount { count: names.len() });
+        }
+        if rules.target_score <= 0 {
+            return Err(SetupError::TargetScore);
+        }
+        Ok(Self {
+            rules,
+            players: names
+                .into_iter()
+                .map(|name| Player {
+                    name,
+                    spread: Spread::default(),
+                    total: 0,
+                })
+                .collect(),
+            deck: Vec::new(),
+            discard: Vec::new(),
+            phase: Phase::FlipToStart,
+            round: 0,
+            finisher: None,
+            final_turns_left: 0,
+            previous_finisher: None,
+            last_round: None,
+            winners: Vec::new(),
+            ended_early: false,
+            rng: ChaCha8Rng::seed_from_u64(seed),
+        })
+    }
+
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    pub fn player_count(&self) -> usize {
+        self.players.len()
+    }
+
+    /// Whose turn it is, outside the flip-to-start and between-round phases.
+    pub fn current_player(&self) -> Option<PlayerId> {
+        match self.phase {
+            Phase::Turn { player, .. } => Some(player),
+            _ => None,
         }
     }
 
-    fn update_state(&mut self, state: GameState) {
-        self.state = state;
-        self.notify(GameEvent::StateChange(&self.state));
+    pub fn is_over(&self) -> bool {
+        self.phase == Phase::MatchOver
     }
 
-    pub fn subscribe(&mut self, f: impl Fn(GameEvent) + 's) {
-        self.subscriber = Some(Rc::new(Subscriber::new(f)));
-    }
-
-    pub fn unsubscribe(&mut self) {
-        self.subscriber = None;
-    }
-
-    fn notify(&self, event: GameEvent) {
-        if let Some(subscriber) = &self.subscriber {
-            (subscriber.0)(event);
+    /// Applies one action. On error the game is exactly as it was.
+    pub fn apply(&mut self, player: PlayerId, action: Action) -> Result<Vec<Event>, RuleError> {
+        if player.0 >= self.players.len() {
+            return Err(RuleError::UnknownPlayer { player });
         }
+        let mut next = self.clone();
+        let mut events = Vec::new();
+        next.run(player, action, &mut events)?;
+        *self = next;
+        Ok(events)
     }
 
-    pub fn add_player(&mut self, player_name: &'static str) -> Result<String, GameStartupError> {
-        if self.state == GameState::WaitingForPlayers {
-            let player_id = rand::thread_rng()
-                .sample_iter(&Alphanumeric)
-                .take(30)
-                .map(char::from)
-                .collect::<String>();
-
-            let player = Player::new(player_id.clone(), player_name);
-            self.context.players.push(player);
-
-            Ok(player_id)
-        } else {
-            Err(GameStartupError::PlayersListLocked)
-        }
-    }
-
-    pub fn list_players(&self) -> Vec<Player> {
-        self.context.players.clone()
-    }
-
-    pub fn get_player<S: Into<String> + Clone>(&self, player_id: S) -> Option<&Player> {
-        self.context
-            .players
-            .iter()
-            .find(|p| p.id() == player_id.clone().into())
-    }
-
-    pub fn start(&mut self) -> Result<(), GameStartupError> {
-        self.handle_start(GameOptions::default())
-    }
-
-    pub fn start_with_options(&mut self, options: GameOptions) -> Result<(), GameStartupError> {
-        self.handle_start(options)
-    }
-
-    fn handle_start(&mut self, options: GameOptions) -> Result<(), GameStartupError> {
-        if self.state == GameState::Active {
-            return Err(GameStartupError::GameAlreadyStarted);
-        } else if self.context.players.len() < 2 {
-            return Err(GameStartupError::NotEnoughPlayers);
-        } else if self.state == GameState::WaitingForPlayers {
-            self.update_state(GameState::Startup);
-
-            self.context.deck.shuffle();
-            let top_card = self.context.deck.draw().unwrap();
-            self.context.discard_pile.put(top_card);
-            // TODO: shuffle player order?
-            self.deal_cards_to_players()?;
-
-            if let Some(first_player_idx) = options.first_player_idx {
-                self.context.current_player_idx = Some(first_player_idx);
-                self.update_state(GameState::Active);
-            } else {
-                self.update_state(GameState::DetermineFirstPlayer);
+    /// Every action that would succeed right now, with who may take it.
+    pub fn legal_actions(&self) -> Vec<(PlayerId, Action)> {
+        let mut actions = Vec::new();
+        match self.phase {
+            Phase::FlipToStart => {
+                for (idx, p) in self.players.iter().enumerate() {
+                    if p.spread.face_up_count() >= 2 {
+                        continue;
+                    }
+                    for (row, col) in positions() {
+                        if p.spread.card(row, col).is_ok_and(|c| !c.is_face_up()) {
+                            actions.push((PlayerId(idx), Action::FlipToStart { row, col }));
+                        }
+                    }
+                }
             }
+            Phase::Turn { player, step } => {
+                let spread = &self.players[player.0].spread;
+                match step {
+                    TurnStep::AwaitingDraw => {
+                        if !self.deck.is_empty() || self.discard.len() >= 2 {
+                            actions.push((player, Action::DrawFromDeck));
+                        }
+                        if !self.discard.is_empty() {
+                            actions.push((player, Action::TakeDiscard));
+                        }
+                    }
+                    TurnStep::Holding { from, .. } => {
+                        for (row, col) in positions() {
+                            let Ok(card) = spread.card(row, col) else {
+                                continue;
+                            };
+                            actions.push((player, Action::Swap { row, col }));
+                            if from == Source::Deck && !card.is_face_up() {
+                                actions.push((player, Action::DiscardAndFlip { row, col }));
+                            }
+                        }
+                    }
+                }
+            }
+            Phase::RoundOver => {
+                for idx in 0..self.players.len() {
+                    actions.push((PlayerId(idx), Action::StartNextRound));
+                }
+            }
+            Phase::MatchOver => {}
         }
+        actions
+    }
 
+    fn run(&mut self, id: PlayerId, action: Action, ev: &mut Vec<Event>) -> Result<(), RuleError> {
+        if action == Action::EndMatch {
+            if self.phase == Phase::MatchOver {
+                return Err(RuleError::WrongPhase);
+            }
+            self.end_match_now(ev);
+            return Ok(());
+        }
+        match self.phase {
+            Phase::FlipToStart => match action {
+                Action::FlipToStart { row, col } => self.flip_to_start(id, row, col, ev),
+                _ => Err(RuleError::WrongPhase),
+            },
+            Phase::Turn { player, step } => {
+                if player != id {
+                    return Err(RuleError::NotYourTurn);
+                }
+                self.take_turn(id, step, action, ev)
+            }
+            Phase::RoundOver => match action {
+                Action::StartNextRound => {
+                    self.start_round(ev);
+                    Ok(())
+                }
+                _ => Err(RuleError::WrongPhase),
+            },
+            Phase::MatchOver => Err(RuleError::WrongPhase),
+        }
+    }
+
+    fn flip_to_start(
+        &mut self,
+        id: PlayerId,
+        row: usize,
+        col: usize,
+        ev: &mut Vec<Event>,
+    ) -> Result<(), RuleError> {
+        let spread = &mut self.players[id.0].spread;
+        if spread.face_up_count() >= 2 {
+            return Err(RuleError::AlreadyFlippedTwo);
+        }
+        let value = spread.flip(row, col)?;
+        ev.push(Event::CardFlipped {
+            player: id,
+            row,
+            col,
+            value,
+        });
+
+        if self.players.iter().all(|p| p.spread.face_up_count() >= 2) {
+            let first = self.choose_first_player();
+            ev.push(Event::FirstPlayerChosen { player: first });
+            self.begin_turn(first, ev);
+        }
         Ok(())
     }
 
-    fn handle_end(&mut self) {
-        if self.state != GameState::Ended {
-            return;
+    /// The previous round's finisher starts; in round one the highest two-card total starts, ties to the lowest seat.
+    fn choose_first_player(&self) -> PlayerId {
+        if let Some(previous) = self.previous_finisher {
+            return previous;
         }
-
-        for player in self.context.players.iter_mut() {
-            player.spread.flip_all();
-        }
-
-        let winner_idx = self
-            .context
+        let best = self
             .players
             .iter()
-            .enumerate()
-            .max_by_key(|(_, p)| p.spread.score())
-            .map(|(idx, _)| idx)
-            .unwrap();
-
-        // TODO: handle case where there is a tie
-
-        self.context.winner_idx = Some(winner_idx);
+            .map(|p| p.spread.visible_score())
+            .max()
+            .expect("at least two players");
+        let idx = self
+            .players
+            .iter()
+            .position(|p| p.spread.visible_score() == best)
+            .expect("max came from this list");
+        PlayerId(idx)
     }
 
-    fn deal_cards_to_players(&mut self) -> Result<(), GameStartupError> {
-        if self.state == GameState::Startup {
-            for player in self.context.players.iter_mut() {
-                for row in 0..3 {
-                    for column in 0..4 {
-                        let card = self
-                            .context
-                            .deck
-                            .draw()
-                            .ok_or(GameStartupError::DeckEmpty)?;
-                        player.spread.place_at(card, row, column)?;
+    fn take_turn(
+        &mut self,
+        id: PlayerId,
+        step: TurnStep,
+        action: Action,
+        ev: &mut Vec<Event>,
+    ) -> Result<(), RuleError> {
+        match (step, action) {
+            (TurnStep::AwaitingDraw, Action::DrawFromDeck) => {
+                let mut card = self.draw_from_deck(ev)?;
+                card.reveal();
+                ev.push(Event::DrewFromDeck {
+                    player: id,
+                    value: card.value(),
+                });
+                self.hold(id, card, Source::Deck);
+                Ok(())
+            }
+            (TurnStep::AwaitingDraw, Action::TakeDiscard) => {
+                let card = self.discard.pop().ok_or(RuleError::DiscardEmpty)?;
+                ev.push(Event::TookDiscard {
+                    player: id,
+                    value: card.value(),
+                });
+                self.hold(id, card, Source::Discard);
+                Ok(())
+            }
+            (TurnStep::AwaitingDraw, Action::Swap { .. } | Action::DiscardAndFlip { .. }) => {
+                Err(RuleError::MustDrawFirst)
+            }
+            (TurnStep::Holding { .. }, Action::DrawFromDeck | Action::TakeDiscard) => {
+                Err(RuleError::AlreadyHolding)
+            }
+            (TurnStep::Holding { card, .. }, Action::Swap { row, col }) => {
+                let mut old = self.players[id.0].spread.replace(row, col, card)?;
+                old.reveal();
+                self.discard.push(old);
+                ev.push(Event::Swapped {
+                    player: id,
+                    row,
+                    col,
+                    placed: card.value(),
+                    discarded: old.value(),
+                });
+                self.finish_turn(id, col, ev);
+                Ok(())
+            }
+            (
+                TurnStep::Holding {
+                    from: Source::Discard,
+                    ..
+                },
+                Action::DiscardAndFlip { .. },
+            ) => Err(RuleError::MustSwapDiscardTake),
+            (
+                TurnStep::Holding {
+                    card,
+                    from: Source::Deck,
+                },
+                Action::DiscardAndFlip { row, col },
+            ) => {
+                let value = self.players[id.0].spread.flip(row, col)?;
+                self.discard.push(card);
+                ev.push(Event::DiscardedHeld {
+                    player: id,
+                    value: card.value(),
+                });
+                ev.push(Event::CardFlipped {
+                    player: id,
+                    row,
+                    col,
+                    value,
+                });
+                self.finish_turn(id, col, ev);
+                Ok(())
+            }
+            (_, Action::FlipToStart { .. } | Action::StartNextRound | Action::EndMatch) => {
+                Err(RuleError::WrongPhase)
+            }
+        }
+    }
+
+    fn hold(&mut self, player: PlayerId, card: Card, from: Source) {
+        self.phase = Phase::Turn {
+            player,
+            step: TurnStep::Holding { card, from },
+        };
+    }
+
+    /// Draws the top card, first reshuffling the discard pile (minus its top card) into the deck if it ran out.
+    fn draw_from_deck(&mut self, ev: &mut Vec<Event>) -> Result<Card, RuleError> {
+        if self.deck.is_empty() {
+            if self.discard.len() < 2 {
+                return Err(RuleError::NoCardsLeft);
+            }
+            let top = self.discard.pop().expect("checked length");
+            let mut rest = std::mem::take(&mut self.discard);
+            rest.iter_mut().for_each(Card::conceal);
+            rest.shuffle(&mut self.rng);
+            self.deck = rest;
+            self.discard.push(top);
+            ev.push(Event::DeckReshuffled {
+                size: self.deck.len(),
+            });
+        }
+        Ok(self.deck.pop().expect("deck is not empty"))
+    }
+
+    fn finish_turn(&mut self, id: PlayerId, col: usize, ev: &mut Vec<Event>) {
+        if self.rules.clear_columns {
+            if let Some(cards) = self.players[id.0].spread.clear_column_if_matching(col) {
+                ev.push(Event::ColumnCleared {
+                    player: id,
+                    col,
+                    value: cards[0].value(),
+                });
+                self.discard.extend(cards);
+            }
+        }
+
+        if self.finisher.is_some() {
+            self.final_turns_left -= 1;
+            if self.final_turns_left == 0 {
+                self.end_round(ev);
+                return;
+            }
+        } else if self.players[id.0].spread.all_face_up() {
+            self.finisher = Some(id);
+            self.final_turns_left = self.players.len() - 1;
+            ev.push(Event::LastRoundStarted { finisher: id });
+        }
+
+        self.begin_turn(PlayerId((id.0 + 1) % self.players.len()), ev);
+    }
+
+    fn begin_turn(&mut self, player: PlayerId, ev: &mut Vec<Event>) {
+        self.phase = Phase::Turn {
+            player,
+            step: TurnStep::AwaitingDraw,
+        };
+        ev.push(Event::TurnStarted { player });
+    }
+
+    fn end_round(&mut self, ev: &mut Vec<Event>) {
+        let finisher = self
+            .finisher
+            .take()
+            .expect("a round only ends after someone goes out");
+        let totals = self.score_round(Some(finisher), ev);
+        if totals.iter().any(|&t| t >= self.rules.target_score) {
+            self.decide_winners(ev);
+        } else {
+            self.phase = Phase::RoundOver;
+        }
+    }
+
+    fn end_match_now(&mut self, ev: &mut Vec<Event>) {
+        if let Phase::Turn { step, .. } = self.phase {
+            if let TurnStep::Holding { mut card, .. } = step {
+                card.reveal();
+                self.discard.push(card);
+            }
+            self.finisher = None;
+            self.score_round(None, ev);
+        }
+        self.ended_early = true;
+        self.decide_winners(ev);
+    }
+
+    /// Reveals every grid, clears matching columns, and adds the round to each total.
+    fn score_round(&mut self, finisher: Option<PlayerId>, ev: &mut Vec<Event>) -> Vec<i32> {
+        for idx in 0..self.players.len() {
+            let id = PlayerId(idx);
+            self.players[idx].spread.reveal_all();
+            ev.push(Event::CardsRevealed { player: id });
+            if self.rules.clear_columns {
+                for col in 0..crate::spread::COLS {
+                    if let Some(cards) = self.players[idx].spread.clear_column_if_matching(col) {
+                        ev.push(Event::ColumnCleared {
+                            player: id,
+                            col,
+                            value: cards[0].value(),
+                        });
+                        self.discard.extend(cards);
                     }
                 }
             }
         }
 
-        Ok(())
-    }
-
-    pub fn player_flip_to_determine_who_is_first<'a, S: Into<String> + Clone>(
-        &mut self,
-        player_id: S,
-        row: usize,
-        column: usize,
-    ) -> Result<(), PlayerTurnError> {
-        if self.state != GameState::DetermineFirstPlayer {
-            return Err(PlayerTurnError::NotDeterminingFirstPlayer);
-        }
-
-        let player = self
-            .context
-            .players
-            .iter_mut()
-            .find(|p| p.id() == player_id.clone().into())
-            .ok_or(PlayerTurnError::PlayerDoesntExist)?;
-
-        if player.spread.flipped_cards() >= 2 {
-            return Err(PlayerTurnError::TooManyCardsFlipped);
-        }
-
-        player.spread.flip_at(row, column)?;
-
-        if let Some(first_player_idx) = self.check_if_first_player_determined() {
-            self.context.current_player_idx = Some(first_player_idx);
-            self.update_state(GameState::Active);
-        }
-
-        Ok(())
-    }
-
-    fn check_if_first_player_determined(&self) -> Option<usize> {
-        let all_players_have_two_cards_flipped = self
-            .context
+        let raw: Vec<i32> = self
             .players
             .iter()
-            .all(|p| p.spread.flipped_cards() == 2);
-
-        if all_players_have_two_cards_flipped {
-            let highest_score_idx = self
-                .context
-                .players
-                .iter()
-                .enumerate()
-                .max_by_key(|(_, p)| p.spread.score())
-                .map(|(idx, _)| idx)
-                .unwrap();
-            return Some(highest_score_idx);
+            .map(|p| p.spread.total_score())
+            .collect();
+        let doubled = finisher.is_some_and(|f| {
+            self.rules.finisher_penalty
+                && raw[f.0] > 0
+                && raw
+                    .iter()
+                    .enumerate()
+                    .any(|(idx, &score)| idx != f.0 && score <= raw[f.0])
+        });
+        let mut scored = raw.clone();
+        if let (true, Some(f)) = (doubled, finisher) {
+            scored[f.0] *= 2;
         }
+        for (player, score) in self.players.iter_mut().zip(&scored) {
+            player.total += score;
+        }
+        let totals: Vec<i32> = self.players.iter().map(|p| p.total).collect();
 
-        None
+        let result = RoundResult {
+            round: self.round,
+            raw,
+            scored,
+            finisher,
+            doubled,
+            totals: totals.clone(),
+        };
+        ev.push(Event::RoundEnded {
+            result: result.clone(),
+        });
+        self.last_round = Some(result);
+        if finisher.is_some() {
+            self.previous_finisher = finisher;
+        }
+        totals
     }
 
-    pub fn start_player_turn<'a, S: Into<String> + Clone>(
-        &mut self,
-        player_id: S,
-        action: StartAction,
-    ) -> Result<(), PlayerTurnError> {
-        if self.state != GameState::Active {
-            return Err(PlayerTurnError::GameNotStarted);
-        }
-
-        let player_idx = self
-            .context
+    fn decide_winners(&mut self, ev: &mut Vec<Event>) {
+        let lowest = self
             .players
             .iter()
-            .position(|p| p.id() == player_id.clone().into())
-            .ok_or(PlayerTurnError::PlayerDoesntExist)?;
-
-        self.check_if_player_turn(player_idx)?;
-
-        let player = &mut self.context.players[player_idx];
-
-        if player.holding().is_some() {
-            return Err(PlayerTurnError::TurnAlreadyStarted);
-        }
-
-        match action {
-            StartAction::DrawFromDeck => {
-                let card = self.context.deck.draw().ok_or(PlayerTurnError::DeckEmpty)?;
-                player.hold(card)?;
-            }
-            StartAction::TakeFromDiscardPile => {
-                let card = self
-                    .context
-                    .discard_pile
-                    .take()
-                    .ok_or(PlayerTurnError::DiscardPileEmpty)?;
-                player.hold(card)?;
-            }
-        }
-
-        Ok(())
+            .map(|p| p.total)
+            .min()
+            .expect("at least two players");
+        self.winners = (0..self.players.len())
+            .filter(|&idx| self.players[idx].total == lowest)
+            .map(PlayerId)
+            .collect();
+        ev.push(Event::MatchEnded {
+            winners: self.winners.clone(),
+        });
+        self.phase = Phase::MatchOver;
     }
 
-    pub fn end_player_turn<'a, S: Into<String> + Clone>(
-        &mut self,
-        player_id: S,
-        action: EndAction,
-    ) -> Result<(), PlayerTurnError> {
-        if self.state != GameState::Active {
-            return Err(PlayerTurnError::GameNotStarted);
-        }
-
-        let player_idx = self
-            .context
-            .players
-            .iter()
-            .position(|p| p.id() == player_id.clone().into())
-            .ok_or(PlayerTurnError::PlayerDoesntExist)?;
-
-        self.check_if_player_turn(player_idx)?;
-
-        let players = &mut self.context.players;
-        let players_count = players.len();
-        let player = players.get_mut(player_idx).unwrap();
-
-        let card_from_hand = player.release().ok_or(PlayerTurnError::TurnNotStarted)?;
-
-        match action {
-            EndAction::Swap { row, column } => {
-                let selected_card = player.spread.take_from(row, column)?;
-                player.spread.place_at(card_from_hand, row, column)?;
-                self.context.discard_pile.put(selected_card);
-            }
-            EndAction::Flip { row, column } => {
-                player.spread.flip_at(row, column)?;
-                self.context.discard_pile.put(card_from_hand);
-            }
-        }
-
-        match action {
-            EndAction::Swap { column, .. } | EndAction::Flip { column, .. } => {
-                player.spread.remove_column_if_matches(column)?;
-            }
-        }
-
-        if self.state == GameState::LastRound {
-            // TODO: make this cleaner
-            if player_idx == last_player_idx(players_count, self.context.finisher_idx.unwrap()) {
-                self.update_state(GameState::Ended);
-                self.handle_end();
-                return Ok(());
-            }
-        }
-
-        if self.state == GameState::Active && player.spread.is_all_flipped() {
-            self.context.finisher_idx = Some(player_idx);
-            self.update_state(GameState::LastRound);
-        }
-
-        if player_idx == self.context.players.len() {
-            self.advance_round();
-        }
-
-        self.advance_player_turn();
-
-        Ok(())
+    fn start_round(&mut self, ev: &mut Vec<Event>) {
+        self.round += 1;
+        let mut deck = self.rules.deck.cards();
+        deck.shuffle(&mut self.rng);
+        self.deal(deck);
+        ev.push(Event::RoundStarted { round: self.round });
     }
 
-    fn advance_round(&mut self) {
-        self.context.round += 1;
-    }
-
-    fn advance_player_turn(&mut self) {
-        if let Some(current_player_idx) = self.context.current_player_idx {
-            self.context.current_player_idx =
-                Some((current_player_idx + 1) % self.context.players.len());
+    /// Deals 12 cards to each seat in turn from the top of `deck`, then turns up the discard.
+    pub(crate) fn deal(&mut self, mut deck: Vec<Card>) {
+        for player in self.players.iter_mut() {
+            let cards: [Card; SPREAD_SIZE] =
+                std::array::from_fn(|_| deck.pop().expect("150 cards cover 8 grids"));
+            player.spread = Spread::from_cards(cards);
         }
+        let mut top = deck.pop().expect("150 cards cover 8 grids and a discard");
+        top.reveal();
+        self.discard = vec![top];
+        self.deck = deck;
+        self.phase = Phase::FlipToStart;
+        self.finisher = None;
+        self.final_turns_left = 0;
     }
 
-    fn check_if_player_turn(&self, player_idx: usize) -> Result<(), PlayerTurnError> {
-        if let Some(current_player_idx) = self.context.current_player_idx {
-            if player_idx != current_player_idx {
-                return Err(PlayerTurnError::NotYourTurn);
-            }
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Debug, Default, PartialEq, Clone)]
-pub enum GameState {
-    /// In the waiting room for players to join.
-    #[default]
-    WaitingForPlayers,
-    /// Initializing game state.
-    Startup,
-    /// Optional state: Each person flips 2 cards; highest score goes first.
-    DetermineFirstPlayer,
-    /// Game is ongoing.
-    Active,
-    /// Everyone after the finisher gets one last turn.
-    LastRound,
-    /// Game is over!
-    Ended,
-}
-
-#[derive(Debug, Default, Clone)]
-pub struct GameContext {
-    pub players: Vec<Player>,
-    pub current_player_idx: Option<usize>,
-    pub deck: Deck,
-    pub discard_pile: DiscardPile,
-
-    /// How many times the full players list has been iterated through.
-    round: usize,
-    /// Index of the player who finished their spread first, starting the LastRound.
-    finisher_idx: Option<usize>,
-    /// Index of the player who won the game.
-    winner_idx: Option<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum GameEvent<'a> {
-    StateChange(&'a GameState),
-}
-
-struct Subscriber<'s>(Box<dyn Fn(GameEvent) + 's>);
-
-impl std::fmt::Debug for Subscriber<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Subscriber")
-    }
-}
-
-impl<'s> Subscriber<'s> {
-    fn new<F: Fn(GameEvent) + 's>(f: F) -> Self {
-        Self(Box::new(f))
-    }
-}
-
-#[derive(Default, Debug)]
-pub struct GameOptions {
-    pub first_player_idx: Option<usize>,
-}
-
-fn last_player_idx(players_count: usize, finisher_idx: usize) -> usize {
-    if finisher_idx == 0 {
-        players_count - 1
-    } else {
-        finisher_idx - 1
+    pub(crate) fn begin_turn_silently(&mut self, player: PlayerId) {
+        self.begin_turn(player, &mut Vec::new());
     }
 }
