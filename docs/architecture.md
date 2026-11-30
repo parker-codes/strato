@@ -1,0 +1,45 @@
+# Architecture
+
+Strato is a static web app. There is no server: the rules engine is Rust compiled to WebAssembly and runs in the browser.
+
+```
+strato/        Rust rules engine (pure library, no I/O)
+strato-wasm/   wasm-bindgen wrapper: JSON strings in, JSON strings out
+web/           SvelteKit app (adapter-static), deployed to GitHub Pages
+docs/          This file and the multiplayer/bots plan
+```
+
+## Engine (`strato/`)
+
+- `Game` is the whole state, including the seeded RNG (`ChaCha8Rng`), so a seed plus a list of actions replays a game exactly. It serializes with serde; the web app saves it to `localStorage` after every move.
+- `Game::apply(player, action) -> Result<Vec<Event>, RuleError>` works on a clone and only commits on success, so a rejected action never changes anything.
+- `Game::view()` returns a `GameView`: everything players may see (grids as `CellView::{Empty, Hidden, Revealed}`, pile sizes, the discard top, totals, phase). It hides only the deck order.
+- `Game::legal_actions()` lists every action that would succeed right now. Bots and tests drive games with it. It never offers `EndMatch`.
+- Events (`card_flipped`, `swapped`, `column_cleared`, `round_ended`, …) describe what happened, in order, so the UI can animate and narrate without diffing state.
+- `GameBuilder` (in the library, used by tests) builds games with stacked grids, draws and totals.
+
+Module map: `game.rs` (state machine), `spread.rs` (a player's 3×4 grid), `rules.rs` (deck mix and house rules), `view.rs` (public view), `error.rs`, `builder.rs`, `card.rs`.
+
+## WebAssembly bridge (`strato-wasm/`)
+
+`WasmGame` wraps `Game`: `new(setup_json)`, `load(saved)`, `save()`, `apply(seat, action_json)`, `view()`, `legal_actions()`. Errors are thrown as `{ code, message }` JSON strings. Every value crosses the boundary as JSON, which keeps the TypeScript side a thin typed layer (`web/src/lib/engine/`).
+
+Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg/`, which is git-ignored.
+
+## Web app (`web/`)
+
+- `src/lib/engine/`: TypeScript types mirroring the engine's JSON, plus the `Engine` class around `WasmGame`.
+- `src/lib/game/store.svelte.ts`: the single app store (Svelte 5 runes). It turns taps into engine actions, reacts to events (sounds, toasts, history lines, card flights, column-clear ghosts), persists the game, and holds a short hand-off pause so each player sees their move land before the next player's grid appears.
+- `src/lib/game/logic.ts`: pure helpers (whose grid is shown, standings, colours).
+- `src/lib/audio/sfx.ts`: Web Audio synthesized sounds. They are stand-ins for CC0 files (Kenney, uisfx) and can be swapped without touching callers.
+- `src/lib/components/`: `Table` (the game screen, plus card-flight animations), `Card`, `Grid`, `Home`, `RoundOver`, `MatchOver`, `Scores`, `Sheet`, `HowToPlay`.
+
+Layout is CSS-only and sized from the viewport (`--cw`, `--ow`, `--pw` card widths), so phones, foldables and desktops fit without scrolling. Below 700px wide, other players are avatars you can tap to see their grid; at 700px and wider, their grids are shown across the top.
+
+## Testing
+
+- `cargo test --workspace`: unit tests, scripted games (`strato/tests/scripted.rs`), and seeded bot simulations (`strato/tests/simulation.rs`) that check card conservation, scoring and termination across about 2,000 matches.
+- `pnpm test` in `web/`: plays whole games through the real WebAssembly build.
+- `pnpm check` in `web/`: svelte-check and TypeScript.
+
+CI (`.github/workflows/deploy.yml`) runs all of these, then deploys `web/build` to GitHub Pages from `main`.
