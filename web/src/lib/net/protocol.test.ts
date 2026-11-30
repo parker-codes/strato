@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cleanCode, isCode, newRoomCode, uniqueName } from './protocol';
+import {
+	cleanCode,
+	isCode,
+	isMessage,
+	newRoomCode,
+	successionRank,
+	uniqueName,
+	type LobbySeat
+} from './protocol';
 
 describe('room codes', () => {
 	it('are four unambiguous characters', () => {
@@ -24,5 +32,49 @@ describe('seat names', () => {
 		expect(uniqueName('Kai', ['Kai', 'Kai 2'])).toBe('Kai 3');
 		expect(uniqueName('  ', [])).toBe('Player');
 		expect(uniqueName('A very long name indeed', [])).toHaveLength(14);
+	});
+});
+
+
+describe('host succession', () => {
+	const seats: LobbySeat[] = [
+		{ name: 'Parker', bot: null, host: true, online: false },
+		{ name: 'Nova', bot: 'master', online: true },
+		{ name: 'Jess', bot: null, online: true },
+		{ name: 'Sam', bot: null, online: true },
+		{ name: 'Lee', bot: null, online: false, standIn: true }
+	];
+	const order = ['Sam', 'Parker', 'Nova', 'Jess', 'Lee'];
+	const connected = [true, false, true, true, true];
+
+	it('goes to connected people in seat order, never the old host, bots or stand-ins', () => {
+		expect(successionRank(seats, connected, order, 'Sam')).toBe(0);
+		expect(successionRank(seats, connected, order, 'Jess')).toBe(1);
+		expect(successionRank(seats, connected, order, 'Nova')).toBe(-1);
+		expect(successionRank(seats, connected, order, 'Lee')).toBe(-1);
+	});
+
+	it('uses lobby order before the game starts', () => {
+		expect(successionRank(seats, [], [], 'Jess')).toBe(0);
+		expect(successionRank(seats, [], [], 'Sam')).toBe(1);
+	});
+});
+
+describe('message validation', () => {
+	it('drops anything malformed', () => {
+		expect(isMessage(null)).toBe(false);
+		expect(isMessage('hello')).toBe(false);
+		expect(isMessage({ t: 'boom' })).toBe(false);
+		expect(isMessage({ t: 'hello', client: 5, name: 'x' })).toBe(false);
+		expect(isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: {}, events: [] })).toBe(false);
+		expect(isMessage({ t: 'act', action: 'swap' })).toBe(false);
+	});
+
+	it('accepts well-formed messages', () => {
+		expect(isMessage({ t: 'hello', client: 'abc', name: 'Jess' })).toBe(true);
+		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess' })).toBe(true);
+		expect(
+			isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] })
+		).toBe(true);
 	});
 });

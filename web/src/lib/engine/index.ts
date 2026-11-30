@@ -1,5 +1,5 @@
 import init, { WasmGame } from './pkg/strato.js';
-import type { Action, EngineError, GameEvent, GameView, PlayerId, Setup } from './types';
+import type { Action, Difficulty, EngineError, GameEvent, GameView, PlayerId, Setup } from './types';
 
 export * from './types';
 
@@ -65,7 +65,17 @@ export class Engine {
 		return json ? (JSON.parse(json) as Action) : null;
 	}
 
-	legalActions(): [PlayerId, Action][] {
+	/** Hands a seat to a bot, or back to its person with `null`. */
+	setBot(player: PlayerId, bot: Difficulty | null): { ok: true } | { ok: false; error: EngineError } {
+		try {
+			this.game.set_bot(player, JSON.stringify(bot));
+			return { ok: true };
+		} catch (e) {
+			return { ok: false, error: parseError(e) };
+		}
+	}
+
+		legalActions(): [PlayerId, Action][] {
 		return JSON.parse(this.game.legal_actions());
 	}
 

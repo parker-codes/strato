@@ -15,7 +15,15 @@ import {
 	type Setup
 } from '../engine';
 import { openRoom, type Room } from '../net/room';
-import { newRoomCode, uniqueName, type LobbySeat, type Message } from '../net/protocol';
+import {
+	hashKey,
+	isMessage,
+	newRoomCode,
+	successionRank,
+	uniqueName,
+	type LobbySeat,
+	type Message
+} from '../net/protocol';
 import { focusPlayer, faceUpCount } from './logic';
 import {
 	EMPTY_STATS,
@@ -34,7 +42,12 @@ const SETTINGS_KEY = 'strato:settings:v1';
 const STATS_KEY = 'strato:stats:v1';
 /** A guest's last online game, so they can rejoin after closing the app. */
 const GUEST_KEY = 'strato:guest:v1';
-const CLIENT_KEY = 'strato:client:v1';
+// In development `?profile=b` gives a tab its own device id, so two tabs can play each other.
+const CLIENT_KEY =
+	'strato:client:v1' +
+	(import.meta.env.DEV && typeof location !== 'undefined'
+		? (new URLSearchParams(location.search).get('profile') ?? '')
+		: '');
 
 /** Who this device is in an online game. */
 export interface Online {
@@ -48,6 +61,8 @@ export interface Online {
 	/** Whether each game seat's device is connected (bots and the host always are). */
 	connected: boolean[];
 	hostName: string;
+	/** How many times the host has changed hands; the newest host wins. */
+	epoch: number;
 }
 
 export interface Toast {
@@ -83,7 +98,7 @@ export interface Settings {
 
 interface Saved {
 	/** Set when this device hosted the game online, so a reload can reopen the room. */
-	online?: { code: string; seats: LobbySeat[] } | null;
+	online?: { code: string; seats: LobbySeat[]; epoch?: number } | null;
 	game: string;
 	/** The daily deal's date, when this game is one. */
 	daily?: string | null;
@@ -170,8 +185,6 @@ export class GameStore {
 	private pending = $state(false);
 	private room: Room | null = null;
 	private hostPeer: string | null = null;
-	/** Host only: which guest device each connected peer is. */
-	private peerClient = new Map<string, string>();
 
 	/** Set by the table so it can animate cards; the store works without it. */
 	onMotion: ((motion: Motion) => void) | null = null;
@@ -311,7 +324,9 @@ export class GameStore {
 			this.history = Array.isArray(saved.history) ? saved.history : [];
 			this.daily = typeof saved.daily === 'string' ? saved.daily : null;
 			this.log = Array.isArray(saved.log) ? saved.log : [];
-			if (saved.online?.code) this.reopenHosting(saved.online.code, saved.online.seats ?? []);
+			if (saved.online?.code) {
+				this.reopenHosting(saved.online.code, saved.online.seats ?? [], saved.online.epoch ?? 0);
+			}
 		}
 		this.resetTransient();
 		this.view = this.engine.view();
@@ -382,22 +397,44 @@ export class GameStore {
 		return this.view?.players[player]?.name ?? `Player ${player + 1}`;
 	}
 
-	// ---- online play: the host's device runs the game; guests send moves and show what it sends back ----
+	// ---- online play: one device hosts and runs the engine; the others send moves and show what it sends ----
+	//
+	// Joining: the host announces itself to each new peer ('host'); the guest answers only that peer with
+	// 'hello' and its secret device id, which the host keeps as a hash. Guests accept game messages only
+	// from the announced host. Every update carries a backup of the whole game, so if the host disappears
+	// the next connected person in seat order takes over, and a host that comes back steps down.
 
-	private get client(): string {
+	private myKey = '';
+	private secret = '';
+	/** Host only: which seat key each connected peer has proven it holds. */
+	private peerKey = new Map<string, string>();
+	/** Guest only: the newest full game from the host, for taking over if it disappears. */
+	private backup: string | null = null;
+	/** Guest only: the current host's game seat (-1 in the lobby), for settling two hosts at once. */
+	private hostSeat = -1;
+	private migrateTimer: ReturnType<typeof setTimeout> | undefined;
+	private pendingTimer: ReturnType<typeof setTimeout> | undefined;
+	private connectTimer: ReturnType<typeof setTimeout> | undefined;
+	/** Guest only: whether this attempt ever reached the host, so a wrong code can time out. */
+	private reachedHost = false;
+
+	private async ensureKey() {
+		if (this.myKey) return;
 		let id = read<string>(CLIENT_KEY);
 		if (!id) {
 			id = crypto.randomUUID();
 			write(CLIENT_KEY, id);
 		}
-		return id;
+		this.secret = id;
+		this.myKey = await hashKey(id);
 	}
 
 	/** Opens a room this device hosts and shows its lobby. */
-	hostOnline(name: string) {
+	async hostOnline(name: string) {
 		const me = name.trim().slice(0, 14) || 'Host';
 		this.saveSettings({ myName: me });
 		this.leaveOnline();
+		await this.ensureKey();
 		this.engine = null;
 		write(SAVE_KEY, null);
 		const code = newRoomCode();
@@ -405,37 +442,63 @@ export class GameStore {
 			role: 'host',
 			code,
 			status: 'lobby',
-			seats: [{ name: me, bot: null, host: true, online: true }],
+			seats: [{ name: me, bot: null, host: true, online: true, key: this.myKey }],
 			me: null,
 			connected: [],
-			hostName: me
+			hostName: me,
+			epoch: 0
 		};
-		this.room = openRoom(code, {
-			message: (m, peer) => this.onHostMessage(m, peer),
-			join: () => {},
-			leave: (peer) => this.onGuestGone(peer)
-		});
+		this.openRoomAs(code);
 		this.screen = 'lobby';
 	}
 
 	/** After a reload, the host reopens the same room so guests reconnect on their own. */
-	private reopenHosting(code: string, seats: LobbySeat[]) {
+	private reopenHosting(code: string, seats: LobbySeat[], epoch: number) {
 		const host = seats.find((s) => s.host);
 		this.online = {
 			role: 'host',
 			code,
 			status: 'playing',
-			seats: seats.map((s) => ({ ...s, online: s.host === true || s.bot !== null })),
+			seats: seats.map((s) => ({ ...s, online: s.host === true || s.bot !== null || s.standIn === true })),
 			me: null,
 			connected: [],
-			hostName: host?.name ?? 'Host'
+			hostName: host?.name ?? 'Host',
+			epoch
 		};
-		this.room = openRoom(code, {
-			message: (m, peer) => this.onHostMessage(m, peer),
-			join: () => {},
-			leave: (peer) => this.onGuestGone(peer)
-		});
+		void this.ensureKey();
+		this.openRoomAs(code);
 		this.mapSeats();
+	}
+
+	private openRoomAs(code: string) {
+		this.room = openRoom(code, {
+			message: (m, peer) => {
+				if (!isMessage(m)) return;
+				if (this.online?.role === 'host') void this.onHostMessage(m, peer);
+				else this.onGuestMessage(m, peer);
+			},
+			join: (peer) => {
+				if (this.online?.role === 'host') this.announce(peer);
+			},
+			leave: (peer) => this.onPeerGone(peer)
+		});
+	}
+
+	private announce(peer?: string) {
+		const online = this.online;
+		if (online?.role !== 'host') return;
+		this.room?.send({ t: 'host', epoch: online.epoch, seat: online.me ?? -1, name: online.hostName }, peer);
+	}
+
+	/** What every update carries so any guest could take over. */
+	private shared() {
+		const online = this.online!;
+		return {
+			epoch: online.epoch,
+			seats: online.seats,
+			backup: this.engine?.save() ?? '',
+			connected: online.connected
+		};
 	}
 
 	addOnlineBot(level: Difficulty) {
@@ -463,19 +526,27 @@ export class GameStore {
 		const seat = online?.seats[index];
 		if (!online || online.role !== 'host' || online.status !== 'lobby' || !seat || seat.host) return;
 		online.seats = online.seats.filter((_, i) => i !== index);
-		const peer = [...this.peerClient].find(([, c]) => c === seat.client)?.[0];
-		if (peer) this.room?.send({ t: 'closed' }, peer);
+		for (const [peer, key] of this.peerKey) {
+			if (key === seat.key) {
+				this.room?.send({ t: 'closed' }, peer);
+				this.peerKey.delete(peer);
+			}
+		}
 		this.broadcastLobby();
 	}
 
-	/** Deals a new online game for everyone in the lobby (also used for "Play again"). */
+	/** Deals a new online game for everyone in the lobby (also "Play again"). People who left get a stand-in bot. */
 	startOnline(): string | null {
 		const online = this.online;
 		if (online?.role !== 'host') return null;
 		if (online.seats.length < 2) return 'Invite someone or add a bot first.';
+		online.seats = online.seats.map((s) => ({
+			...s,
+			standIn: s.bot === null && !s.host && !s.online
+		}));
 		const error = this.start(
 			online.seats.map((s) => s.name),
-			online.seats.map((s) => s.bot),
+			online.seats.map((s) => s.bot ?? (s.standIn ? 'intermediate' : null)),
 			this.settings.rules,
 			true,
 			null,
@@ -486,8 +557,24 @@ export class GameStore {
 		this.mapSeats();
 		this.syncFocus(true);
 		this.persist();
-		for (const [peer] of this.peerClient) this.syncGuest(peer);
+		for (const [peer] of this.peerKey) this.syncGuest(peer);
 		return null;
+	}
+
+	/** Host: a bot plays for someone who left, keeping their seat, cards and total until they're back. */
+	standInFor(player: PlayerId) {
+		const online = this.online;
+		const name = this.view?.players[player]?.name;
+		const seat = online?.seats.find((s) => s.name === name);
+		if (!online || online.role !== 'host' || !this.engine || !seat || seat.bot !== null || seat.online) return;
+		const result = this.engine.setBot(player, 'intermediate');
+		if (!result.ok) return;
+		online.seats = online.seats.map((s) => (s === seat ? { ...s, standIn: true } : s));
+		this.view = this.engine.view();
+		this.note(`A bot is playing for ${name} until they're back`);
+		this.persist();
+		this.sendConnected();
+		this.scheduleBot();
 	}
 
 	/** Works out the host's seat and who's connected, from seat names (shuffling moves seats). */
@@ -497,27 +584,31 @@ export class GameStore {
 		if (!online || !view) return;
 		const host = online.seats.find((s) => s.host);
 		online.me = view.players.findIndex((p) => p.name === host?.name);
-		online.connected = view.players.map((p) => online.seats.find((s) => s.name === p.name)?.online ?? false);
+		online.connected = view.players.map((p) => {
+			const seat = online.seats.find((s) => s.name === p.name);
+			return !!seat && (seat.online || seat.bot !== null || seat.standIn === true);
+		});
 	}
 
-	private seatFor(client: string): PlayerId | null {
-		const seat = this.online?.seats.find((s) => s.client === client);
+	private seatFor(key: string): PlayerId | null {
+		const seat = this.online?.seats.find((s) => s.key === key);
 		const index = seat && this.view ? this.view.players.findIndex((p) => p.name === seat.name) : -1;
 		return index >= 0 ? index : null;
 	}
 
-	private onHostMessage(m: Message, peer: string) {
+	private async onHostMessage(m: Message, peer: string) {
 		const online = this.online;
 		if (!online || online.role !== 'host') return;
+		if (m.t === 'host') {
+			// Another device thinks it's the host. The newer handover wins; a tie goes to the lower seat.
+			if (m.epoch > online.epoch || (m.epoch === online.epoch && m.seat < (online.me ?? -1))) this.stepDown(peer, m);
+			else this.announce(peer);
+			return;
+		}
 		if (m.t === 'hello') {
-			const client = String(m.client).slice(0, 64);
-			const name = String(m.name ?? '').trim().slice(0, 14) || 'Guest';
-			let seat = online.seats.find((s) => s.client === client);
-			if (!seat && online.status !== 'lobby') {
-				// A guest whose app lost its id can take back their own empty seat by name.
-				seat = online.seats.find((s) => !s.online && !s.host && s.bot === null && s.name === name);
-				if (seat) seat.client = client;
-			}
+			const key = await hashKey(m.client.slice(0, 128));
+			for (const [p, k] of this.peerKey) if (k === key && p !== peer) this.peerKey.delete(p);
+			let seat = online.seats.find((s) => s.key === key);
 			if (!seat) {
 				if (online.status !== 'lobby') {
 					this.room?.send({ t: 'nope', message: 'That game has already started.' }, peer);
@@ -527,43 +618,63 @@ export class GameStore {
 					this.room?.send({ t: 'nope', message: 'That game is full.' }, peer);
 					return;
 				}
-				seat = { name: uniqueName(name, online.seats.map((s) => s.name)), bot: null, online: true, client };
+				seat = {
+					name: uniqueName(m.name, online.seats.map((s) => s.name)),
+					bot: null,
+					online: true,
+					key
+				};
 				online.seats = [...online.seats, seat];
 			}
-			seat.online = true;
-			this.peerClient.set(peer, client);
-			if (online.status === 'lobby') this.broadcastLobby();
-			else {
-				this.mapSeats();
-				this.syncGuest(peer);
-				this.sendConnected();
+			this.peerKey.set(peer, key);
+			const returning = seat.standIn === true;
+			online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: true, standIn: false } : s));
+			if (online.status === 'lobby') {
+				this.broadcastLobby();
+				return;
 			}
+			const index = this.seatFor(key);
+			if (returning && index !== null && this.engine) {
+				this.engine.setBot(index, null);
+				this.view = this.engine.view();
+				this.note(`${seat.name} is back`);
+			}
+			this.mapSeats();
+			this.syncGuest(peer);
+			this.sendConnected();
+			this.persist();
 			return;
 		}
 		if (m.t === 'act') {
-			const client = this.peerClient.get(peer);
-			const seat = client ? this.seatFor(client) : null;
-			if (seat === null || online.status !== 'playing') return;
-			if (m.action?.type === 'end_match') {
-				this.room?.send({ t: 'nope', message: `Only ${online.hostName} can end the game.` }, peer);
+			const key = this.peerKey.get(peer);
+			const seat = key ? this.seatFor(key) : null;
+			if (seat === null || online.status !== 'playing') {
+				this.room?.send({ t: 'nope', message: "You're not in this game." }, peer);
 				return;
 			}
-			if (m.action?.type === 'start_next_round') {
-				clearTimeout(this.overlayTimer);
-				this.overlay = 'none';
+			if (m.action.type === 'end_match') {
+				this.room?.send({ t: 'nope', message: `Only ${online.hostName} can end the game.` }, peer);
+				return;
 			}
 			this.dispatch(seat, m.action, peer);
 		}
 	}
 
-	private onGuestGone(peer: string) {
+	private onPeerGone(peer: string) {
 		const online = this.online;
-		const client = this.peerClient.get(peer);
-		this.peerClient.delete(peer);
-		if (!online || !client) return;
-		const seat = online.seats.find((s) => s.client === client);
-		if (!seat) return;
-		seat.online = false;
+		if (!online) return;
+		if (online.role === 'guest') {
+			if (peer !== this.hostPeer) return;
+			this.hostPeer = null;
+			online.status = online.status === 'lobby' ? 'connecting' : 'away';
+			this.scheduleTakeover();
+			return;
+		}
+		const key = this.peerKey.get(peer);
+		this.peerKey.delete(peer);
+		// A guest who reloaded is already back on a new connection; the old one closing changes nothing.
+		if (!key || [...this.peerKey.values()].includes(key)) return;
+		online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: false } : s));
 		if (online.status === 'lobby') this.broadcastLobby();
 		else {
 			this.mapSeats();
@@ -572,17 +683,16 @@ export class GameStore {
 	}
 
 	private broadcastLobby() {
-		if (this.online) this.room?.send({ t: 'lobby', seats: this.online.seats });
+		if (this.online) this.room?.send({ t: 'lobby', epoch: this.online.epoch, seats: this.online.seats });
 	}
 
 	private sendConnected() {
-		const online = this.online;
-		if (online && this.view) this.room?.send({ t: 'update', view: this.view, events: [], connected: online.connected });
+		if (this.online && this.view) this.room?.send({ t: 'update', view: this.view, events: [], ...this.shared() });
 	}
 
 	private syncGuest(peer: string) {
-		const client = this.peerClient.get(peer);
-		const seat = client ? this.seatFor(client) : null;
+		const key = this.peerKey.get(peer);
+		const seat = key ? this.seatFor(key) : null;
 		if (seat === null || !this.view || !this.online) return;
 		this.room?.send(
 			{
@@ -591,18 +701,19 @@ export class GameStore {
 				view: this.view,
 				log: this.log,
 				history: this.history,
-				connected: this.online.connected,
-				hostName: this.online.hostName
+				hostName: this.online.hostName,
+				...this.shared()
 			},
 			peer
 		);
 	}
 
 	/** Joins someone else's game by its four-letter code. */
-	joinOnline(code: string, name: string) {
+	async joinOnline(code: string, name: string) {
 		const me = name.trim().slice(0, 14) || 'Guest';
 		this.saveSettings({ myName: me });
 		this.leaveOnline();
+		await this.ensureKey();
 		this.online = {
 			role: 'guest',
 			code,
@@ -610,38 +721,59 @@ export class GameStore {
 			seats: [],
 			me: null,
 			connected: [],
-			hostName: ''
+			hostName: '',
+			epoch: 0
 		};
 		this.rejoin = { code, name: me };
 		write(GUEST_KEY, this.rejoin);
-		const hello = (peer: string) => this.room?.send({ t: 'hello', client: this.client, name: me }, peer);
-		this.room = openRoom(code, {
-			message: (m, peer) => this.onGuestMessage(m, peer),
-			join: hello,
-			leave: (peer) => {
-				if (peer !== this.hostPeer || !this.online) return;
-				this.hostPeer = null;
-				this.online.status = this.online.status === 'playing' ? 'away' : 'connecting';
-			}
-		});
+		this.reachedHost = false;
+		clearTimeout(this.connectTimer);
+		this.connectTimer = setTimeout(() => {
+			if (this.online?.role !== 'guest' || this.reachedHost) return;
+			this.showToast(`Couldn't find game ${code}. Check the code, and that the host has Strato open.`, 'plain');
+			this.leaveOnline(true);
+		}, 20000);
+		this.openRoomAs(code);
 		this.screen = 'lobby';
+	}
+
+	private myName(): string {
+		const online = this.online;
+		if (!online) return '';
+		if (online.me !== null && this.view) return this.view.players[online.me]?.name ?? '';
+		return online.seats.find((s) => s.key === this.myKey)?.name ?? '';
 	}
 
 	private onGuestMessage(m: Message, peer: string) {
 		const online = this.online;
 		if (!online || online.role !== 'guest') return;
+		if (m.t === 'host') {
+			const tieBreak = m.epoch === online.epoch && m.seat < this.hostSeat && peer !== this.hostPeer;
+			if ((this.hostPeer === null && m.epoch >= online.epoch) || tieBreak) {
+				clearTimeout(this.migrateTimer);
+				this.hostPeer = peer;
+				this.hostSeat = m.seat;
+				online.epoch = m.epoch;
+				online.hostName = m.name;
+				this.room?.send({ t: 'hello', client: this.secret, name: this.rejoin?.name ?? this.myName() }, peer);
+			}
+			return;
+		}
+		// Game messages count only from the announced host, so other guests can't pose as it.
+		if (peer !== this.hostPeer) return;
+		this.reachedHost = true;
 		switch (m.t) {
 			case 'lobby':
-				this.hostPeer = peer;
 				online.seats = m.seats;
-				online.hostName = m.seats.find((s) => s.host)?.name ?? '';
+				online.hostName = m.seats.find((s) => s.host)?.name ?? online.hostName;
 				online.status = 'lobby';
 				this.screen = 'lobby';
 				break;
 			case 'sync':
-				this.hostPeer = peer;
 				this.resetTransient();
-				this.pending = false;
+				this.setPending(false);
+				this.backup = m.backup;
+				online.seats = m.seats;
 				online.me = m.seat;
 				online.connected = m.connected;
 				online.status = 'playing';
@@ -657,9 +789,10 @@ export class GameStore {
 				this.screen = 'game';
 				break;
 			case 'update': {
-				if (peer !== this.hostPeer) return;
 				const before = this.view;
-				this.pending = false;
+				this.setPending(false);
+				this.backup = m.backup;
+				online.seats = m.seats;
 				online.connected = m.connected;
 				online.status = 'playing';
 				this.view = m.view;
@@ -671,7 +804,7 @@ export class GameStore {
 				break;
 			}
 			case 'nope':
-				this.pending = false;
+				this.setPending(false);
 				this.showToast(m.message, 'plain');
 				if (online.status === 'connecting') this.leaveOnline(true);
 				break;
@@ -682,21 +815,109 @@ export class GameStore {
 		}
 	}
 
-	private sendToHost(action: { type: string } & Record<string, unknown>): boolean {
+	/**
+	 * The host has gone. Give it time to come back (a reload takes a few seconds), then the first
+	 * connected person in seat order takes over, the next one a little later in case they're gone too.
+	 */
+	private scheduleTakeover() {
+		clearTimeout(this.migrateTimer);
+		const online = this.online;
+		if (!online || online.role !== 'guest') return;
+		const names = this.view?.players.map((p) => p.name) ?? [];
+		const rank = successionRank(online.seats, online.connected, online.status === 'connecting' ? [] : names, this.myName());
+		if (rank < 0) return;
+		this.migrateTimer = setTimeout(() => {
+			if (this.online?.role === 'guest' && this.hostPeer === null) this.becomeHost();
+		}, 10000 + rank * 6000);
+	}
+
+	private becomeHost() {
+		const online = this.online;
+		if (!online) return;
+		const me = this.myName();
+		if (!me) return;
+		const playing = online.status === 'away' && this.backup;
+		if (playing) {
+			const engine = Engine.load(this.backup!);
+			if (isEngineError(engine)) return;
+			this.engine = engine;
+			this.setup = {
+				names: online.seats.map((s) => s.name),
+				bots: online.seats.map((s) => s.bot),
+				rules: engine.view().rules,
+				seed: 0,
+				shuffle_seats: true
+			};
+		}
+		online.seats = online.seats.map((s) => ({
+			...s,
+			online: s.name === me ? true : s.host ? false : s.online,
+			host: s.name === me
+		}));
+		online.role = 'host';
+		online.epoch += 1;
+		online.hostName = me;
+		this.hostPeer = null;
+		this.peerKey.clear();
+		write(GUEST_KEY, null);
+		this.rejoin = null;
+		if (playing && this.engine) {
+			online.status = 'playing';
+			this.view = this.engine.view();
+			this.mapSeats();
+			this.persist();
+			this.syncFocus(true);
+		} else {
+			online.status = 'lobby';
+			this.screen = 'lobby';
+		}
+		this.announce();
+		this.showToast("The host left, so you're hosting now", 'sky');
+	}
+
+	/** A host that hears from a newer host becomes a guest of it. */
+	private stepDown(peer: string, m: Extract<Message, { t: 'host' }>) {
+		const online = this.online;
+		if (!online) return;
+		const name = this.myName() || online.hostName;
+		clearTimeout(this.botTimer);
+		this.engine = null;
+		write(SAVE_KEY, null);
+		this.hasSave = false;
+		this.peerKey.clear();
+		online.role = 'guest';
+		online.epoch = m.epoch;
+		online.hostName = m.name;
+		this.hostPeer = peer;
+		this.hostSeat = m.seat;
+		this.rejoin = { code: online.code, name };
+		write(GUEST_KEY, this.rejoin);
+		this.room?.send({ t: 'hello', client: this.secret, name }, peer);
+	}
+
+	private setPending(value: boolean) {
+		clearTimeout(this.pendingTimer);
+		this.pending = value;
+		// A move that never got an answer (dropped message) mustn't freeze the table.
+		if (value) this.pendingTimer = setTimeout(() => (this.pending = false), 6000);
+	}
+
+	private sendToHost(action: Action): boolean {
 		if (!this.hostPeer) {
 			this.showToast(`Waiting for ${this.online?.hostName || 'the host'} to reconnect`, 'plain');
 			return false;
 		}
-		this.pending = true;
-		this.room?.send({ t: 'act', action: action as never }, this.hostPeer);
+		this.setPending(true);
+		this.room?.send({ t: 'act', action }, this.hostPeer);
 		return true;
 	}
 
 	/** Leaves the online game. A host closes the room for everyone. `toHome` also shows the home screen. */
 	leaveOnline(toHome = false) {
 		const online = this.online;
+		const room = this.room;
 		if (online?.role === 'host') {
-			this.room?.send({ t: 'closed' });
+			room?.send({ t: 'closed' });
 			this.engine = null;
 			write(SAVE_KEY, null);
 			this.hasSave = false;
@@ -705,12 +926,17 @@ export class GameStore {
 			write(GUEST_KEY, null);
 			this.rejoin = null;
 		}
-		this.room?.leave();
+		// Give the goodbye a moment to go out before the connections close.
+		if (room) setTimeout(() => room.leave(), online?.role === 'host' ? 400 : 0);
+		clearTimeout(this.migrateTimer);
+		clearTimeout(this.connectTimer);
 		this.room = null;
 		this.hostPeer = null;
-		this.peerClient.clear();
+		this.hostSeat = -1;
+		this.backup = null;
+		this.peerKey.clear();
 		this.online = null;
-		this.pending = false;
+		this.setPending(false);
 		if (toHome) {
 			this.resetTransient();
 			this.view = null;
@@ -824,7 +1050,7 @@ export class GameStore {
 		this.syncFocus(fresh, cleared ? 1600 : 1100);
 		this.persist();
 		if (this.online?.role === 'host' && this.view) {
-			this.room?.send({ t: 'update', view: this.view, events: result.events, connected: this.online.connected });
+			this.room?.send({ t: 'update', view: this.view, events: result.events, ...this.shared() });
 		}
 		return true;
 	}
@@ -1061,7 +1287,9 @@ export class GameStore {
 			setup: this.setup,
 			daily: this.daily,
 			online:
-				this.online?.role === 'host' ? { code: this.online.code, seats: this.online.seats } : null
+				this.online?.role === 'host'
+					? { code: this.online.code, seats: this.online.seats, epoch: this.online.epoch }
+					: null
 		});
 		this.hasSave = stored && this.view?.phase.phase !== 'match_over';
 	}

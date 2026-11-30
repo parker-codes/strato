@@ -38,6 +38,17 @@
 	);
 	const flipsLeft = $derived(me ? 2 - faceUpCount(me.grid) : 0);
 
+	/** Someone who left and is holding the game up: their turn, or their opening flips. */
+	const blocker = $derived.by(() => {
+		if (!online || online.status !== 'playing') return null;
+		const away = (id: PlayerId) => view.players[id].bot === null && !online.connected[id];
+		if (phase.phase === 'turn') return away(phase.player) ? view.players[phase.player] : null;
+		if (phase.phase === 'flip_to_start') {
+			return view.players.find((p) => away(p.id) && faceUpCount(p.grid) < 2) ?? null;
+		}
+		return null;
+	});
+
 	const prompt = $derived.by(() => {
 		if (!me) return '';
 		if (online?.status === 'away') return `Waiting for ${online.hostName} to reconnect…`;
@@ -46,6 +57,7 @@
 			const next = game.view && focusPlayer(game.view);
 			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
 		}
+		if (blocker && online?.role !== 'host') return `Waiting for ${blocker.name} to come back…`;
 		if (online && !myMove) {
 			if (phase.phase === 'flip_to_start') return 'Waiting for everyone to flip two cards…';
 			if (phase.phase === 'turn') return `${me.name}'s turn`;
@@ -337,6 +349,15 @@
 				>
 			{/if}
 			<p class="prompt" aria-live="polite">{prompt}</p>
+			{#if blocker && online?.role === 'host'}
+				<div class="away-banner" role="status">
+					<span>{blocker.name} left the game.</span>
+					<button type="button" class="btn btn-sky" onclick={() => game.standInFor(blocker.id)}>
+						Let a bot play for {blocker.name}
+					</button>
+					<span class="sub">They get their seat back if they rejoin.</span>
+				</div>
+			{/if}
 		</div>
 	</section>
 
@@ -918,6 +939,38 @@
 
 	.actions .btn:disabled {
 		opacity: 0.4;
+	}
+
+	.away-banner {
+		/* Floats over the piles: they can't be used while the game waits, and the grid mustn't move. */
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+		z-index: 6;
+		width: min(340px, calc(100vw - 32px));
+		background: #2a1c2c;
+		box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		padding: 12px;
+		border-radius: 14px;
+		border: 1px solid rgba(248, 113, 96, 0.6);
+		font-size: 14px;
+		text-align: center;
+	}
+
+	.away-banner .btn {
+		height: 44px;
+		font-size: 14px;
+		white-space: normal;
+	}
+
+	.away-banner .sub {
+		font-size: 12px;
+		color: var(--muted);
 	}
 
 	.prompt {

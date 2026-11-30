@@ -52,22 +52,32 @@ Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg
 
 ### Online play
 
-One phone hosts and runs the engine. Everyone else is a guest: their device sends moves and shows the view the host sends back.
+One device hosts and runs the engine. Everyone else is a guest: their device sends moves and shows the view the host sends back.
 
-- **Connecting** (`src/lib/net/room.ts`, a thin wrapper over [Trystero](https://github.com/dmotz/trystero)): devices find each other through public Nostr relays, then talk directly over encrypted WebRTC. The room name and password come from a four-letter code with no look-alike characters, and invite links are `…/strato/?join=CODE`. Rooms are cached per code because Trystero allows only one join per room name per page.
-- **Messages** (`src/lib/net/protocol.ts`): a guest sends `hello` (a stable device id and a name) and `act` (a move). The host sends:
-  - `lobby`: the seats before the game starts.
-  - `sync`: the full view, log and history, sent when a guest joins or rejoins.
-  - `update`: the new view plus the events, after every move. Guests run the same event handling as the host, so sounds, card flights, toasts and history all match.
-  - `nope`: a rejected move, with the engine's message.
-  - `closed`: the host has left.
-- **Seats:** the host decides which seat a message is for, from which device sent it; a guest can never act for anyone else. Only the host can end the game. Anyone can deal the next round. Bots run on the host and flip their opening pair straight away.
-- **Reconnecting:**
-  - **Host:** the host's saved game remembers the room code. After a reload, Continue reopens the same room, and guests, who show "Waiting for … to reconnect", pick it up on their own.
-  - **Guest:** a guest's device remembers the code and their name, and Home offers Rejoin. A guest whose device id was lost can reclaim an empty seat by name.
+- **Connecting** (`src/lib/net/room.ts`, a thin wrapper over [Trystero](https://github.com/dmotz/trystero)): devices find each other through public Nostr relays, then talk directly over encrypted WebRTC. The room name and password come from a four-letter code with no look-alike characters, and invite links are `…/strato/?join=CODE`. Rooms are cached per code, because Trystero allows one join per room name per page.
+- **Joining** (`src/lib/net/protocol.ts`):
+  1. The host announces itself to each new peer (`host`, with an `epoch` and its seat).
+  2. The guest answers that peer only, with `hello`, containing its secret device id (random, kept in `localStorage`) and its name.
+  3. The host stores only the SHA-256 of the id as the seat's `key`.
+  4. Guests accept game messages (`lobby`, `sync`, `update`, `nope`, `closed`) only from the peer that announced itself as host, so other guests can't impersonate it.
+  5. Every incoming message is shape-checked (`isMessage`) before it's used.
+- **Moves:** guests send `act`. The host decides which seat a move is for from the key the sending peer proved, never from the message. It applies the move and sends everyone `update`: the new view, the events, the seats, who's connected, and a backup of the whole game. Guests run the same event handling as the host, so sounds, card flights, toasts and history all match.
+- **Rules of the table:** only the host can end the game; anyone can deal the next round; bots run on the host and flip their opening pair straight away.
+- **Someone leaves:** after WebRTC notices (about 10 seconds), their seat shows *away*. If they're holding up the game, the host sees "Let a bot play for Jess". The bot (`Game::set_bot`) keeps their seat, cards and total, and gives the seat back the moment they rejoin from Home. "Play again" gives anyone still away a stand-in bot automatically.
+- **The host leaves:** guests show "Waiting for … to reconnect" and wait 10 seconds in case it's just a reload. Then the first connected person in seat order (`successionRank`; never bots or stand-ins) takes over:
+  - It loads the latest backup into its own engine and bumps the `epoch`.
+  - It announces itself, and everyone re-sends `hello`.
+  - Each later person in line waits another 6 seconds, in case the one before them is gone too.
+- **A host comes back:**
+  - If its saved game is still the current one, Continue reopens the same room and guests reconnect on their own.
+  - If someone else took over in the meantime, it hears the newer epoch, steps down to a guest, and reclaims its seat. When two devices claim the same epoch, the lower seat wins.
 - **On screen:** each device shows whoever's turn it is, and its own grid when it's that device's turn or when it still has to flip its opening pair. Stats record only the device's own seat.
+- **Testing on one machine:** in development, `?profile=b` gives a tab its own device id, so two tabs can play each other.
 
-Not covered: the game lives on the host's phone, so it pauses while the host's app is closed. Some strict networks (often mobile data) block direct WebRTC connections, and there's no relay server to fall back on.
+**Trade-offs:**
+- Because any device can take over, every device holds the full game, deck order included, so a determined player could read upcoming cards out of memory.
+- The protocol assumes friends: a modified client could still claim a newer epoch and disrupt a game.
+- Some strict networks (often mobile data) block direct WebRTC connections, and there's no relay server to fall back on.
 
 ### Stats and the daily deal
 

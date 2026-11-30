@@ -239,6 +239,16 @@ impl Game {
         Ok(game)
     }
 
+    /// Hands a seat to a bot (`Some`) or back to its person (`None`), keeping its cards and total.
+    /// Used when someone leaves an online game partway through and when they come back.
+    pub fn set_bot(&mut self, player: PlayerId, bot: Option<Difficulty>) -> Result<(), RuleError> {
+        self.players
+            .get_mut(player.0)
+            .ok_or(RuleError::UnknownPlayer { player })?
+            .bot = bot;
+        Ok(())
+    }
+
     /// The move a bot seat would make now, or `None` if `player` is human or has nothing to do.
     /// The bot sees only [`Game::view`]; `seed` makes its choice repeatable.
     pub fn bot_action(&self, player: PlayerId, seed: u64) -> Option<Action> {
