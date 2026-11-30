@@ -207,6 +207,17 @@
 		);
 		const gap = dealGap(n);
 		const root = deck.closest('.table') ?? document;
+		// Look each seat's grid and ring up once, by data attribute rather than a built selector.
+		const gridOf = new Map<string, HTMLElement>();
+		for (const el of root.querySelectorAll<HTMLElement>('.grid[data-player]')) {
+			if (shown(el) && !gridOf.has(el.dataset.player!)) gridOf.set(el.dataset.player!, el);
+		}
+		const ringOf = new Map<string, HTMLElement>();
+		for (const el of root.querySelectorAll<HTMLElement>('.seat[data-player]')) {
+			const ring = el.querySelector('.ring');
+			if (shown(ring)) ringOf.set(el.dataset.player!, ring);
+		}
+		const players = view.players.slice(0, 8);
 		// The first discard turns up once everyone has their cards.
 		discardEl?.animate(
 			[{ transform: 'rotateY(90deg) scale(0.8)', opacity: 0 }, { transform: 'none', opacity: 1 }],
@@ -214,9 +225,9 @@
 		);
 		let k = 0;
 		for (let card = 0; card < 12; card++) {
-			for (const p of view.players) {
+			for (const p of players) {
 				const delay = Math.max(0, DEAL.shuffle + k++ * gap - late);
-				const grid = [...root.querySelectorAll(`.grid[data-player="${p.id}"]`)].find(shown);
+				const grid = gridOf.get(String(p.id));
 				if (grid) {
 					const cell = grid.querySelectorAll<HTMLElement>('[data-cell]')[card];
 					if (!cell) continue;
@@ -234,8 +245,8 @@
 					);
 					if (p.id === focus) sfx.deal(delay / 1000);
 				} else if (card % 3 === 0) {
-					const ring = root.querySelector(`.seat[data-player="${p.id}"] .ring`);
-					if (shown(ring)) ghost(from, ring.getBoundingClientRect(), delay);
+					const ring = ringOf.get(String(p.id));
+					if (ring) ghost(from, ring.getBoundingClientRect(), delay);
 				}
 			}
 		}
@@ -254,14 +265,17 @@
 		document.body.append(el);
 		const dx = to.left + to.width / 2 - (from.left + from.width / 2);
 		const dy = to.top + to.height / 2 - (from.top + from.height / 2);
-		el.animate(
+		const animation = el.animate(
 			[
 				{ transform: 'none', opacity: 0 },
 				{ opacity: 1, offset: 0.1 },
 				{ transform: `translate(${dx}px, ${dy}px) rotate(14deg) scale(0.35)`, opacity: 0.2 }
 			],
 			{ duration: DEAL.fly, delay, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'both' }
-		).onfinish = () => el.remove();
+		);
+		const done = () => el.remove();
+		animation.onfinish = done;
+		animation.oncancel = done;
 	}
 
 	$effect(() => {
