@@ -10,6 +10,8 @@ export interface Room {
 	send(message: Message, to?: string): void;
 	/** Everyone currently connected. */
 	peers(): string[];
+	/** This device's own peer id in the room. */
+	self(): Promise<string>;
 	leave(): void;
 }
 
@@ -24,6 +26,7 @@ interface Open {
 	handlers: RoomHandlers;
 	leave: () => void;
 	peers: Set<string>;
+	self: () => Promise<string>;
 }
 
 // Trystero allows one join per room name per page, so a room is reused if it's opened again
@@ -48,6 +51,7 @@ export function openRoom(code: string, handlers: RoomHandlers): Room {
 					// A peer that just dropped can't be reached; their reconnect gets a fresh sync.
 				});
 			},
+			self: async () => (await room.getSelf()).peerId,
 			leave() {
 				open.delete(code);
 				void room.leave();
@@ -69,6 +73,7 @@ export function openRoom(code: string, handlers: RoomHandlers): Room {
 	return {
 		send: (message, to) => current.send(message, to),
 		peers: () => [...current.peers],
+		self: () => current.self(),
 		leave: () => current.leave()
 	};
 }

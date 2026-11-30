@@ -81,4 +81,16 @@ export function nonce(): string {
 /** What a joiner signs: the room and the host's one-time challenge to them. */
 export const helloText = (code: string, challenge: string) => `strato-hello|${code}|${challenge}`;
 /** What a host signs to announce itself. */
-export const hostText = (code: string, epoch: number) => `strato-host|${code}|${epoch}`;
+export interface HostClaim {
+	code: string;
+	epoch: number;
+	seat: number;
+	name: string;
+	challenge: string;
+	/** The receiving peer's id, so an announcement relayed by anyone else fails to verify. */
+	to: string;
+}
+
+/** JSON keeps any `|` in a player name from shifting fields. */
+export const hostText = (c: HostClaim) =>
+	`strato-host|${JSON.stringify([c.code, c.epoch, c.seat, c.name, c.challenge, c.to])}`;
