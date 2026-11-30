@@ -42,7 +42,7 @@ Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg
 - `src/lib/game/store.svelte.ts`: the single app store (Svelte 5 runes). It turns taps into engine actions, reacts to events (sounds, toasts, history lines, card flights, column-clear ghosts), persists the game, and holds a short hand-off pause so each player sees their move land before the next player's grid appears. When a bot is up, it waits a moment and plays the bot's move; taps on a bot's seat are ignored. Dealing the next round is always left to a human.
 - `src/lib/game/logic.ts`: pure helpers (whose grid is shown, standings, colours).
 - `src/lib/audio/sfx.ts`: Web Audio synthesized sounds. They are stand-ins for CC0 files (Kenney, uisfx) and can be swapped without touching callers.
-- `src/lib/components/`: `Table` (the game screen, plus card-flight animations), `Card`, `Grid`, `Home`, `RoundOver`, `MatchOver`, `Scores`, `Sheet`, `HowToPlay`.
+- `src/lib/components/`: `Table` (the game screen, plus card-flight animations), `Card`, `Grid`, `Home`, `RoundOver`, `MatchOver`, `Scores`, `Sheet`, `RulesSheet`.
 
 ### Installable app
 

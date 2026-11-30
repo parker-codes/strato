@@ -12,9 +12,9 @@ pub enum RuleError {
     UnknownPlayer { player: PlayerId },
     #[error("That action isn't possible right now.")]
     WrongPhase,
-    #[error("It is not your turn.")]
+    #[error("Not your turn.")]
     NotYourTurn,
-    #[error("You have already flipped two cards.")]
+    #[error("You've already flipped two.")]
     AlreadyFlippedTwo,
     #[error("There is no spot at row {row}, column {col}.")]
     OutOfBounds { row: usize, col: usize },
@@ -24,13 +24,13 @@ pub enum RuleError {
     AlreadyFaceUp,
     #[error("Draw a card or take the discard first.")]
     MustDrawFirst,
-    #[error("You are already holding a card.")]
+    #[error("You're already holding a card.")]
     AlreadyHolding,
-    #[error("A card taken from the discard pile must be swapped into your grid.")]
+    #[error("Discard-pile cards must be swapped in.")]
     MustSwapDiscardTake,
     #[error("The discard pile is empty.")]
     DiscardEmpty,
-    #[error("There are no cards left to draw.")]
+    #[error("No cards left to draw.")]
     NoCardsLeft,
 }
 

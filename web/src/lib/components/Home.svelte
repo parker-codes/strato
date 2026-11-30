@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import type { Difficulty, Rules } from '../engine/types';
 	import { cleanCode, isCode } from '../net/protocol';
 	import { game } from '../game/store.svelte';
 	import { dailyStreak, dateKey } from '../game/stats';
-	import HowToPlay from './HowToPlay.svelte';
+	import RulesSheet from './RulesSheet.svelte';
 	import StatsPanel from './StatsPanel.svelte';
 	import Sheet from './Sheet.svelte';
 
@@ -30,11 +30,12 @@
 		return BOT_NAMES.find((n) => !taken.has(n)) ?? 'Bot';
 	}
 
-	/** Human → Novice → Intermediate → Master → Human. */
 	/** Seats whose name we filled in for a bot, so turning them back into a person can clear it. */
 	let autoNamed = $state<boolean[]>(initialNames.map(() => false));
 
+	/** Human → Novice → Intermediate → Master → Human. */
 	function cycle(i: number) {
+		error = null;
 		const next = KINDS[(KINDS.indexOf(bots[i]) + 1) % KINDS.length];
 		bots[i] = next;
 		if (next && !names[i].trim()) {
@@ -47,7 +48,7 @@
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
-	let sheet = $state<'none' | 'rules' | 'how' | 'stats' | 'online'>('none');
+	let sheet = $state<'none' | 'house' | 'rules' | 'stats' | 'online'>('none');
 	let onlineName = $state(game.settings.myName || game.settings.names.find((n) => n.trim()) || '');
 	let joinCode = $state('');
 
@@ -83,6 +84,8 @@
 	});
 
 	function add(bot: Difficulty | null = null) {
+		adding = false;
+		error = null;
 		if (names.length >= MAX) return;
 		names = [...names, bot ? botName() : ''];
 		bots = [...bots, bot];
@@ -90,10 +93,44 @@
 	}
 
 	function remove(i: number) {
+		error = null;
 		if (names.length <= MIN) return;
 		names = names.filter((_, j) => j !== i);
 		bots = bots.filter((_, j) => j !== i);
 		autoNamed = autoNamed.filter((_, j) => j !== i);
+	}
+
+	let adding = $state(false);
+	let addMenu = $state<HTMLDivElement>();
+	let confirmOnline = $state(false);
+
+	async function openAdd() {
+		adding = true;
+		await tick();
+		addMenu?.querySelector('button')?.focus();
+	}
+
+	/** Online play is one person per phone: you host, bots come along, everyone else joins by code. */
+	function goOnline(confirmed = false) {
+		adding = false;
+		error = null;
+		const named = names.filter((n, i) => bots[i] === null && n.trim()).map((n) => n.trim());
+		if (named.length > 1) {
+			error = 'Online games are one person per phone';
+			return;
+		}
+		// Hosting replaces the saved game, so check before throwing it away.
+		if (game.hasSave && !confirmed) {
+			confirmOnline = true;
+			return;
+		}
+		confirmOnline = false;
+		const seatBots = names.flatMap((_, i) => {
+			const bot = bots[i];
+			return bot ? [{ name: filled[i], bot }] : [];
+		});
+		game.saveSettings({ rules: { ...rules }, shuffleSeats: shuffle });
+		game.hostOnline(named[0] || game.settings.myName || '', seatBots);
 	}
 
 	function deal() {
@@ -111,17 +148,21 @@
 		<p class="notice" role="status">{game.toast.text}</p>
 	{/if}
 
-	{#if game.hasSave}
-		<button type="button" class="btn btn-sky continue" onclick={() => game.resume()}>Continue game</button>
-	{/if}
-	{#if game.rejoin}
-		<button
-			type="button"
-			class="btn btn-sky continue"
-			onclick={() => game.rejoin && game.joinOnline(game.rejoin.code, game.rejoin.name)}
-		>
-			Rejoin online game {game.rejoin.code}
-		</button>
+	{#if game.hasSave || game.rejoin}
+		<div class="continue">
+			{#if game.hasSave}
+				<button type="button" class="btn btn-sky" onclick={() => game.resume()}>Continue</button>
+			{/if}
+			{#if game.rejoin}
+				<button
+					type="button"
+					class="btn btn-sky"
+					onclick={() => game.rejoin && game.joinOnline(game.rejoin.code, game.rejoin.name)}
+				>
+					Rejoin {game.rejoin.code}
+				</button>
+			{/if}
+		</div>
 	{/if}
 
 	<form
@@ -133,8 +174,7 @@
 	>
 		<div class="row-head">
 			<h2>Players</h2>
-			<span class="hint">Tap the icon to make a seat a bot</span>
-			<span class="count">{names.length} of {MAX}</span>
+			<span class="count">{names.length}/{MAX}</span>
 		</div>
 		<div class="players">
 			{#each names as _, i (i)}
@@ -191,56 +231,90 @@
 				</div>
 			{/each}
 			{#if names.length < MAX}
-				<button type="button" class="add" onclick={() => add()}>Add player</button>
-				<button type="button" class="add" onclick={() => add('intermediate')}>Add bot</button>
+				<div class="add-slot">
+					<button
+						type="button"
+						class="add"
+						aria-expanded={adding}
+						onclick={() => (adding ? (adding = false) : openAdd())}>Add player</button
+					>
+					{#if adding}
+						<div class="add-menu" role="group" aria-label="Add a player" bind:this={addMenu}>
+							<button type="button" onclick={() => add()}>This phone</button>
+							<button type="button" onclick={() => goOnline()}>Online</button>
+							<button type="button" onclick={() => add('intermediate')}>Bot</button>
+						</div>
+					{/if}
+				</div>
 			{/if}
 		</div>
 
 		<label class="toggle">
 			<input type="checkbox" bind:checked={shuffle} />
 			<span class="switch" aria-hidden="true"></span>
-			<span>Shuffle seating order</span>
+			<span>Randomize seats</span>
 		</label>
 
 		<div class="links">
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>House rules</button>
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'how')}>How to play</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'house')}>House rules</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>Rules</button>
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
 			{#if game.canInstall}
-				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install app</button>
+				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install</button>
 			{/if}
 		</div>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 		<button type="submit" class="btn btn-amber deal">Deal cards</button>
-		<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
-			<span>Daily deal</span>
-			<small>
-				{#if today}
-					Today: {today.score}{today.won ? ', won' : ''}. Play again for fun
-				{:else if streak > 0}
-					Keep your {streak}-day streak going
-				{:else}
-					Same cards for everyone today
-				{/if}
-			</small>
-		</button>
-		<button type="button" class="btn btn-navy daily" onclick={() => (sheet = 'online')}>
-			<span>Play online</span>
-			<small>Everyone plays on their own phone</small>
-		</button>
+		<div class="modes">
+			<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
+				<span>Daily deal</span>
+				<small>
+					{#if today}
+						Today: {today.score}{today.won ? ' · Won' : ''}
+					{:else if streak > 0}
+						{streak}-day streak
+					{:else}
+						Same cards for all
+					{/if}
+				</small>
+			</button>
+			<button type="button" class="btn btn-navy daily" onclick={() => (sheet = 'online')}>
+				<span>Join online</span>
+				<small>Enter a code</small>
+			</button>
+		</div>
 		{#if ios && !game.installed}
-			<p class="ios-hint">Play full screen: tap Share, then “Add to Home Screen”.</p>
+			<p class="ios-hint">Install: Share › Add to Home Screen</p>
 		{/if}
 	</form>
 </main>
 
-{#if sheet === 'rules'}
+<svelte:window
+	onkeydown={(e) => {
+		if (e.key === 'Escape' && adding) adding = false;
+	}}
+	onpointerdown={(e) => {
+		if (adding && !(e.target as Element).closest('.add-slot')) adding = false;
+	}}
+/>
+
+{#if confirmOnline}
+	<Sheet title="Play online?" placement="center" onclose={() => (confirmOnline = false)}>
+		<p class="confirm">This ends your saved game.</p>
+		<div class="confirm-actions">
+			<button type="button" class="btn btn-amber" onclick={() => goOnline(true)}>Play online</button>
+			<button type="button" class="btn btn-navy" onclick={() => (confirmOnline = false)}>Cancel</button>
+		</div>
+	</Sheet>
+{/if}
+
+{#if sheet === 'house'}
 	<Sheet title="House rules" onclose={() => (sheet = 'none')}>
 		<div class="house">
 			<label class="field">
-				<span>Game ends at</span>
+				<span>Play to</span>
 				<select bind:value={rules.target_score}>
 					{#each [50, 100, 150, 200] as t (t)}<option value={t}>{t} points</option>{/each}
 				</select>
@@ -248,33 +322,29 @@
 			<label class="field">
 				<span>Deck</span>
 				<select bind:value={rules.deck}>
-					<option value="classic">Classic mix</option>
-					<option value="uniform">Ten of every value</option>
+					<option value="classic">Classic</option>
+					<option value="uniform">Even (10 of each)</option>
 				</select>
 			</label>
 			<label class="toggle">
 				<input type="checkbox" bind:checked={rules.clear_columns} />
 				<span class="switch" aria-hidden="true"></span>
-				<span>Clear matching columns</span>
+				<span>Column clears</span>
 			</label>
 			<label class="toggle">
 				<input type="checkbox" bind:checked={rules.finisher_penalty} />
 				<span class="switch" aria-hidden="true"></span>
-				<span>Double the score of whoever goes out without the lowest</span>
+				<span>Going-out penalty</span>
 			</label>
 		</div>
 	</Sheet>
 {:else if sheet === 'online'}
-	<Sheet title="Play online" onclose={() => (sheet = 'none')}>
+	<Sheet title="Join online" onclose={() => (sheet = 'none')}>
 		<div class="online">
 			<label class="field-col">
 				<span>Your name</span>
 				<input type="text" maxlength="14" autocomplete="nickname" placeholder="Name" bind:value={onlineName} />
 			</label>
-			<button type="button" class="btn btn-amber" onclick={() => ((sheet = 'none'), game.hostOnline(onlineName))}>
-				Host a game
-			</button>
-			<p class="or">or join a friend's game</p>
 			<form
 				class="join"
 				onsubmit={(e) => {
@@ -303,10 +373,8 @@
 	<Sheet title="Stats" onclose={() => (sheet = 'none')}>
 		<StatsPanel stats={game.stats} />
 	</Sheet>
-{:else if sheet === 'how'}
-	<Sheet title="How to play" onclose={() => (sheet = 'none')}>
-		<HowToPlay {rules} />
-	</Sheet>
+{:else if sheet === 'rules'}
+	<RulesSheet {rules} onclose={() => (sheet = 'none')} />
 {/if}
 
 <style>
@@ -349,6 +417,12 @@
 
 	.continue {
 		width: min(100%, 420px);
+		display: flex;
+		gap: 8px;
+	}
+
+	.continue .btn {
+		flex: 1;
 	}
 
 	.setup {
@@ -371,13 +445,6 @@
 		font-size: 20px;
 	}
 
-	.hint {
-		flex: 1;
-		font-size: 12px;
-		color: var(--muted);
-		text-align: right;
-		margin-right: 10px;
-	}
 
 	.count {
 		font-size: 13px;
@@ -461,6 +528,65 @@
 		background: transparent;
 		color: var(--soft);
 		font-size: 14px;
+	}
+
+	.add-slot {
+		position: relative;
+		display: grid;
+	}
+
+	/* Floats over what's below so opening it never makes the page taller. */
+	.add-menu {
+		position: absolute;
+		z-index: 5;
+		top: calc(100% + 6px);
+		right: 0;
+		width: min(300px, calc(100vw - 32px));
+		padding: 6px;
+		border-radius: 16px;
+		background: var(--surface-2);
+		border: 1px solid var(--line-2);
+		box-shadow: 0 16px 32px rgba(0, 0, 0, 0.45);
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 6px;
+		transform-origin: top right;
+		animation: pop 140ms ease both;
+	}
+
+	/* In the left column the menu opens rightwards. */
+	.players > .add-slot:nth-child(odd) .add-menu {
+		right: auto;
+		left: 0;
+		transform-origin: top left;
+	}
+
+	.confirm {
+		margin: 0 0 16px;
+		color: var(--soft);
+	}
+
+	.confirm-actions {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px;
+	}
+
+	.add-menu button {
+		height: 44px;
+		border-radius: 12px;
+		border: 1px solid var(--line-2);
+		background: var(--surface);
+		color: var(--text);
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	@keyframes pop {
+		from {
+			opacity: 0;
+			transform: scale(0.96);
+		}
 	}
 
 	.toggle {
@@ -574,13 +700,6 @@
 		padding-right: 12px;
 	}
 
-	.or {
-		margin: 4px 0 0;
-		text-align: center;
-		font-size: 13px;
-		color: var(--muted);
-	}
-
 	.join {
 		display: flex;
 		gap: 10px;
@@ -623,6 +742,43 @@
 	.deal {
 		height: 58px;
 		font-size: 18px;
+	}
+
+	.modes {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 8px;
+	}
+
+	.modes .daily {
+		padding: 8px 10px;
+	}
+
+	@media (max-height: 680px) {
+		.home {
+			gap: 10px;
+		}
+
+		.setup {
+			gap: 9px;
+		}
+
+		.players {
+			gap: 6px;
+		}
+
+		input[type='text'],
+		.add {
+			height: 40px;
+		}
+
+		h1 {
+			font-size: 40px;
+		}
+
+		.big {
+			width: 40px;
+		}
 	}
 
 	.house {

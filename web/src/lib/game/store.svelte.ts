@@ -292,7 +292,7 @@ export class GameStore {
 		daily: string | null = null,
 		remember = daily === null
 	): string | null {
-		if (bots.length && bots.every((b) => b !== null)) return 'Add at least one human player.';
+		if (bots.length && bots.every((b) => b !== null)) return 'At least one seat needs a person';
 		const setup: Setup = {
 			names,
 			bots,
@@ -379,7 +379,7 @@ export class GameStore {
 	playAgain() {
 		if (this.online) {
 			if (this.online.role === 'host') this.startOnline();
-			else this.showToast(`Waiting for ${this.online.hostName} to start a new game`, 'plain');
+			else this.showToast(`Waiting for ${this.online.hostName}`, 'plain');
 			return;
 		}
 		if (this.daily) {
@@ -448,8 +448,8 @@ export class GameStore {
 		});
 	}
 
-	/** Opens a room this device hosts and shows its lobby. */
-	async hostOnline(name: string) {
+	/** Opens a room with this device as host; `bots` fill seats straight away. */
+	async hostOnline(name: string, bots: { name: string; bot: Difficulty }[] = []) {
 		const me = name.trim().slice(0, 14) || 'Host';
 		this.saveSettings({ myName: me });
 		this.leaveOnline();
@@ -457,11 +457,15 @@ export class GameStore {
 		this.engine = null;
 		write(SAVE_KEY, null);
 		const code = newRoomCode();
+		const seats: LobbySeat[] = [{ name: me, bot: null, host: true, online: true, key: this.myKey }];
+		for (const b of bots.slice(0, 7)) {
+			seats.push({ name: uniqueName(b.name, seats.map((s) => s.name)), bot: b.bot, online: true });
+		}
 		this.online = {
 			role: 'host',
 			code,
 			status: 'lobby',
-			seats: [{ name: me, bot: null, host: true, online: true, key: this.myKey }],
+			seats,
 			me: null,
 			connected: [],
 			hostName: me,
@@ -595,7 +599,7 @@ export class GameStore {
 	startOnline(): string | null {
 		const online = this.online;
 		if (online?.role !== 'host') return null;
-		if (online.seats.length < 2) return 'Invite someone or add a bot first.';
+		if (online.seats.length < 2) return 'Invite someone or add a bot';
 		online.seats = online.seats.map((s) => ({
 			...s,
 			standIn: s.bot === null && !s.host && !s.online
@@ -627,7 +631,7 @@ export class GameStore {
 		if (!result.ok) return;
 		online.seats = online.seats.map((s) => (s === seat ? { ...s, standIn: true } : s));
 		this.view = this.engine.view();
-		this.note(`A bot is playing for ${name} until they're back`);
+		this.note(`A bot is playing for ${name}`);
 		this.persist();
 		this.sendConnected();
 		this.scheduleBot();
@@ -668,7 +672,7 @@ export class GameStore {
 			const challenge = this.challenges.get(peer);
 			this.challenges.delete(peer);
 			if (!challenge || !(await verify(m.pub, helloText(online.code, challenge), m.sig))) {
-				this.room?.send({ t: 'nope', message: "Couldn't verify this device. Try joining again." }, peer);
+				this.room?.send({ t: 'nope', message: "Couldn't join. Try again" }, peer);
 				return;
 			}
 			const key = await fingerprint(m.pub);
@@ -676,11 +680,11 @@ export class GameStore {
 			let seat = online.seats.find((s) => s.key === key);
 			if (!seat) {
 				if (online.status !== 'lobby') {
-					this.room?.send({ t: 'nope', message: 'That game has already started.' }, peer);
+					this.room?.send({ t: 'nope', message: 'That game already started' }, peer);
 					return;
 				}
 				if (online.seats.length >= 8) {
-					this.room?.send({ t: 'nope', message: 'That game is full.' }, peer);
+					this.room?.send({ t: 'nope', message: 'That game is full' }, peer);
 					return;
 				}
 				seat = {
@@ -714,11 +718,11 @@ export class GameStore {
 			const key = this.peerKey.get(peer);
 			const seat = key ? this.seatFor(key) : null;
 			if (seat === null || online.status !== 'playing') {
-				this.room?.send({ t: 'nope', message: "You're not in this game." }, peer);
+				this.room?.send({ t: 'nope', message: "You're not in this game" }, peer);
 				return;
 			}
 			if (m.action.type === 'end_match') {
-				this.room?.send({ t: 'nope', message: `Only ${online.hostName} can end the game.` }, peer);
+				this.room?.send({ t: 'nope', message: `Only ${online.hostName} can end the game` }, peer);
 				return;
 			}
 			this.dispatch(seat, m.action, peer);
@@ -796,7 +800,7 @@ export class GameStore {
 		clearTimeout(this.connectTimer);
 		this.connectTimer = setTimeout(() => {
 			if (this.online?.role !== 'guest' || this.reachedHost) return;
-			this.showToast(`Couldn't find game ${code}. Check the code, and that the host has Strato open.`, 'plain');
+			this.showToast(`Couldn't find room ${code}`, 'plain');
 			this.leaveOnline(true);
 		}, 20000);
 		this.openRoomAs(code);
@@ -882,7 +886,7 @@ export class GameStore {
 				if (online.status === 'connecting') this.leaveOnline(true);
 				break;
 			case 'closed':
-				this.showToast(`${online.hostName || 'The host'} closed the game`, 'plain');
+				this.showToast(`${online.hostName || 'The host'} ended the game`, 'plain');
 				this.leaveOnline(true);
 				break;
 		}
@@ -946,7 +950,7 @@ export class GameStore {
 			this.screen = 'lobby';
 		}
 		void this.announce();
-		this.showToast("The host left, so you're hosting now", 'sky');
+		this.showToast("You're the host now", 'sky');
 	}
 
 	/** A host that hears from a newer host becomes a guest of it. */
@@ -980,7 +984,7 @@ export class GameStore {
 
 	private sendToHost(action: Action): boolean {
 		if (!this.hostPeer) {
-			this.showToast(`Waiting for ${this.online?.hostName || 'the host'} to reconnect`, 'plain');
+			this.showToast(`Waiting for ${this.online?.hostName || 'the host'}`, 'plain');
 			return false;
 		}
 		this.setPending(true);
@@ -1044,7 +1048,7 @@ export class GameStore {
 	setMode(mode: 'swap' | 'flip') {
 		const phase = this.view?.phase;
 		if (mode === 'flip' && phase?.phase === 'turn' && phase.held?.from === 'discard') {
-			this.showToast('A card from the discard pile has to be swapped in.', 'plain');
+			this.showToast('Discard-pile cards must be swapped in', 'plain');
 			return;
 		}
 		this.mode = mode;
@@ -1060,14 +1064,14 @@ export class GameStore {
 		}
 		if (phase.phase !== 'turn' || phase.player !== player) return;
 		if (!phase.held) {
-			this.showToast('Draw from the deck or take the discard first.', 'plain');
+			this.showToast('Draw a card first', 'plain');
 			return;
 		}
 		const cell = view.players[player].grid[row][col];
 		if (cell.kind === 'empty') return;
 		if (this.mode === 'flip') {
 			if (cell.kind !== 'hidden') {
-				this.showToast('Pick a face-down card to flip.', 'plain');
+				this.showToast('Pick a face-down card', 'plain');
 				return;
 			}
 			this.dispatch(player, { type: 'discard_and_flip', row, col });
@@ -1205,12 +1209,12 @@ export class GameStore {
 					sfx.flip();
 					if (byHuman) haptics.flip();
 					if (before?.phase.phase === 'flip_to_start') {
-						this.note(`${this.name(e.player)} turned up a ${e.value} to start`);
+						this.note(`${this.name(e.player)} flipped a ${e.value}`);
 					}
 					break;
 				case 'first_player_chosen':
 					this.showToast(`${this.name(e.player)} goes first`, 'sky');
-					this.note(`${this.name(e.player)} goes first with the highest pair`);
+					this.note(`${this.name(e.player)} goes first`);
 					break;
 				case 'turn_started':
 					this.mode = 'swap';
@@ -1245,9 +1249,9 @@ export class GameStore {
 					});
 					const wasHidden = before?.players[e.player]?.grid[e.row]?.[e.col]?.kind === 'hidden';
 					const got =
-						held?.from === 'discard' ? `took the ${e.placed} from the discard` : `drew a ${e.placed}`;
-					const gave = wasHidden ? `a face-down ${e.discarded}` : `their ${e.discarded}`;
-					this.note(`${this.name(e.player)} ${got} and swapped out ${gave}`);
+						held?.from === 'discard' ? `took the ${e.placed}` : `drew a ${e.placed}`;
+					const gave = wasHidden ? `a hidden ${e.discarded}` : `a ${e.discarded}`;
+					this.note(`${this.name(e.player)} ${got}, swapped out ${gave}`);
 					break;
 				}
 				case 'discarded_held': {
@@ -1257,7 +1261,7 @@ export class GameStore {
 						(f): f is Extract<GameEvent, { type: 'card_flipped' }> => f.type === 'card_flipped'
 					);
 					this.note(
-						`${this.name(e.player)} drew a ${e.value}, threw it away and turned up a ${flipped?.value ?? '?'}`
+						`${this.name(e.player)} drew a ${e.value}, discarded it, flipped a ${flipped?.value ?? '?'}`
 					);
 					break;
 				}
@@ -1274,13 +1278,13 @@ export class GameStore {
 				}
 				case 'deck_reshuffled':
 					this.showToast('Deck reshuffled', 'sky');
-					this.note(`The discard pile was shuffled into a new deck of ${e.size}`);
+					this.note('Discard pile reshuffled into the deck');
 					break;
 				case 'last_round_started':
 					sfx.lastRound();
 					haptics.lastRound();
 					this.showToast(`${this.name(e.finisher)} went out. Last round!`, 'amber');
-					this.note(`${this.name(e.finisher)} turned up their last card. Everyone else gets one more turn`);
+					this.note(`${this.name(e.finisher)} went out. Last round`);
 					break;
 				case 'cards_revealed':
 					if (!revealedSound) {
@@ -1294,13 +1298,13 @@ export class GameStore {
 					const r = e.result;
 					if (r.doubled && r.finisher !== null) {
 						this.note(
-							`${this.name(r.finisher)} went out without the lowest score: ${r.raw[r.finisher]} doubled to ${r.scored[r.finisher]}`
+							`${this.name(r.finisher)} went out but wasn't lowest: ${r.raw[r.finisher]} doubled to ${r.scored[r.finisher]}`
 						);
 					}
 					break;
 				}
 				case 'match_ended':
-					if (this.view?.ended_early) this.note('The game was ended early');
+					if (this.view?.ended_early) this.note('Game ended early');
 					this.finishMatch();
 					break;
 			}
