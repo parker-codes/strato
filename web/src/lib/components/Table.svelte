@@ -23,7 +23,20 @@
 	const phase = $derived(view.phase);
 	const n = $derived(view.players.length);
 	const focus = $derived(game.focus);
-	const me = $derived(focus !== null ? view.players[focus] : null);
+	/** Whose move it is (or whose opening flips are due). */
+	const actor = $derived(focus !== null ? view.players[focus] : null);
+	/** Wide screens show every grid at once, so the big grid stays with this device's person. */
+	let wide = $state(typeof matchMedia !== 'undefined' && matchMedia('(min-width: 700px)').matches);
+	let lastPerson: PlayerId | null = null;
+	const home = $derived.by(() => {
+		if (online) return online.me ?? focus;
+		// Pass-and-play: the big grid moves between people, never to a bot.
+		if (focus !== null && !game.isBot(focus)) lastPerson = focus;
+		return lastPerson ?? view.players.find((p) => p.bot === null)?.id ?? focus;
+	});
+	const mainId = $derived(wide ? home : focus);
+	/** The player whose grid fills the bottom of the screen. */
+	const me = $derived(mainId !== null ? view.players[mainId] : null);
 	const current = $derived(phase.phase === 'turn' ? phase.player : null);
 	/** A bot is playing the grid on screen; nothing is tappable for it. */
 	const botTurn = $derived(game.isBot(focus) && !game.busy);
@@ -32,13 +45,13 @@
 	const myMove = $derived(game.canAct);
 	const held = $derived(phase.phase === 'turn' && !game.busy ? phase.held : null);
 	const awaitingDraw = $derived(phase.phase === 'turn' && !held && myMove);
-	/** Everyone else, starting with whoever plays next. */
+	/** Everyone but the big grid, in seat order after it. */
 	const others = $derived(
-		focus === null
+		mainId === null
 			? view.players
-			: Array.from({ length: n - 1 }, (_, i) => view.players[(focus + 1 + i) % n])
+			: Array.from({ length: n - 1 }, (_, i) => view.players[(mainId + 1 + i) % n])
 	);
-	const flipsLeft = $derived(me ? 2 - faceUpCount(me.grid) : 0);
+	const flipsLeft = $derived(actor ? 2 - faceUpCount(actor.grid) : 0);
 
 	/** Someone who left and is holding the game up: their turn, or their opening flips. */
 	const blocker = $derived.by(() => {
@@ -52,9 +65,9 @@
 	});
 
 	const prompt = $derived.by(() => {
-		if (!me || game.dealing) return '';
+		if (!actor || game.dealing) return '';
 		if (online?.status === 'away') return `Waiting for ${online.hostName}…`;
-		if (botTurn) return `${me.name} is thinking…`;
+		if (botTurn) return `${actor.name} is thinking…`;
 		if (game.busy) {
 			const next = game.view && focusPlayer(game.view);
 			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
@@ -62,11 +75,11 @@
 		if (blocker && online?.role !== 'host') return `Waiting for ${blocker.name}…`;
 		if (online && !myMove) {
 			if (phase.phase === 'flip_to_start') return 'Waiting for everyone to flip…';
-			if (phase.phase === 'turn') return `${me.name}'s turn`;
+			if (phase.phase === 'turn') return `${actor.name}'s turn`;
 			return '';
 		}
 		// Pass-and-play needs the name so the right person picks up the phone.
-		const say = (text: string) => (online ? text : `${me.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
+		const say = (text: string) => (online ? text : `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
 		if (phase.phase === 'flip_to_start') return say(flipsLeft === 1 ? 'Flip one more' : 'Flip two cards');
 		if (awaitingDraw) return say(view.discard_top !== null ? `Draw or take the ${view.discard_top}` : 'Draw a card');
 		if (held) return game.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;
@@ -74,7 +87,7 @@
 	});
 
 	function isTarget(row: number, col: number): boolean {
-		if (!me || !myMove) return false;
+		if (!me || !myMove || me.id !== focus) return false;
 		const cell = me.grid[row][col];
 		if (phase.phase === 'flip_to_start') return cell.kind === 'hidden' && flipsLeft > 0;
 		if (!held) return false;
@@ -100,6 +113,7 @@
 	let flights = $state<Flight[]>([]);
 	let hideHand = $state(false);
 	let hideDiscard = $state(false);
+	/** A grid slot waiting for a card in flight: `player:row-col`. */
 	let hideSlot = $state<string | null>(null);
 	let deckEl = $state<HTMLElement>();
 	let discardEl = $state<HTMLElement>();
@@ -116,7 +130,7 @@
 		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		if (m.kind === 'draw') hideHand = true;
 		if (m.kind === 'swap') {
-			hideSlot = `${m.row}-${m.col}`;
+			hideSlot = `${m.player}:${m.row}-${m.col}`;
 			hideDiscard = true;
 		}
 		if (m.kind === 'discard') hideDiscard = true;
@@ -127,7 +141,13 @@
 			const from = m.from === 'deck' ? deckEl?.getBoundingClientRect() : discard;
 			fly(m.value, from, hand, () => (hideHand = false));
 		} else if (m.kind === 'swap') {
-			const slot = mineEl?.querySelector<HTMLElement>(`[data-cell="${m.row}-${m.col}"]`)?.getBoundingClientRect();
+			// The card goes to the mover's own grid, wherever it is on screen.
+			const grid = [...document.querySelectorAll<HTMLElement>('.table .grid[data-player]')].find(
+				(g) => g.dataset.player === String(m.player) && g.getClientRects().length > 0
+			);
+			const slot = (grid ?? mineEl)
+				?.querySelector<HTMLElement>(`[data-cell="${m.row}-${m.col}"]`)
+				?.getBoundingClientRect();
 			fly(m.placed, hand, slot, () => (hideSlot = null));
 			fly(m.discarded, slot, discard, () => (hideDiscard = false));
 		} else {
@@ -170,8 +190,17 @@
 
 	onMount(() => {
 		game.onMotion = (m) => void launch(m);
-		return () => (game.onMotion = null);
+		const query = matchMedia('(min-width: 700px)');
+		const resize = () => (wide = query.matches);
+		query.addEventListener('change', resize);
+		return () => {
+			game.onMotion = null;
+			query.removeEventListener('change', resize);
+		};
 	});
+
+	/** The slot to keep empty in `id`'s grid while its card is still flying. */
+	const hiddenFor = (id: PlayerId) => (hideSlot?.startsWith(`${id}:`) ? hideSlot.slice(hideSlot.indexOf(':') + 1) : null);
 
 	let dealt = 0;
 	$effect(() => {
@@ -362,13 +391,13 @@
 	<!-- Wider screens: everyone else's grid, next player first. -->
 	<section class="opponents" aria-label="Other players">
 		{#each others as p (p.id)}
-			<div class="opp" class:next={p.id === others[0]?.id && focus !== null}>
+			<div class="opp" class:next={p.id === focus}>
 				<div class="opp-head">
 					<span class="avatar sm" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
 					<span class="opp-score">showing <strong>{p.visible_score}</strong></span>
 				</div>
-				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} />
+				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} hide={hiddenFor(p.id)} />
 				{#if hiddenCount(p.grid) <= 2 && hiddenCount(p.grid) > 0 && phase.phase === 'turn'}
 					<span class="warn">{hiddenCount(p.grid)} hidden left</span>
 				{/if}
@@ -470,7 +499,7 @@
 						width="var(--cw)"
 						gap="var(--g)"
 						clearing={game.clearing}
-						hide={hideSlot}
+						hide={hiddenFor(me.id)}
 						{isTarget}
 						oncell={(r, c) => game.tapCell(me.id, r, c)}
 					/>
@@ -859,8 +888,10 @@
 		min-width: 0;
 	}
 
+	/* Whoever is moving right now. */
 	.opp.next {
-		border-color: var(--line-2);
+		border-color: var(--amber);
+		box-shadow: 0 0 0 1px var(--amber);
 	}
 
 	.opp-head {

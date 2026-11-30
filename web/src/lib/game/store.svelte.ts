@@ -89,7 +89,7 @@ export interface Clearing {
 /** A card moving between piles, hand and grid, for the table to animate. */
 export type Motion =
 	| { kind: 'draw'; from: 'deck' | 'discard'; value: number }
-	| { kind: 'swap'; row: number; col: number; placed: number; discarded: number }
+	| { kind: 'swap'; player: PlayerId; row: number; col: number; placed: number; discarded: number }
 	| { kind: 'discard'; value: number };
 
 export interface Settings {
@@ -1288,6 +1288,7 @@ export class GameStore {
 					if (byHuman) haptics.place();
 					this.emit({
 						kind: 'swap',
+						player: e.player,
 						row: e.row,
 						col: e.col,
 						placed: e.placed,
