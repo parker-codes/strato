@@ -55,12 +55,13 @@ Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg
 One device hosts and runs the engine. Everyone else is a guest: their device sends moves and shows the view the host sends back.
 
 - **Connecting** (`src/lib/net/room.ts`, a thin wrapper over [Trystero](https://github.com/dmotz/trystero)): devices find each other through public Nostr relays, then talk directly over encrypted WebRTC. The room name and password come from a four-letter code with no look-alike characters, and invite links are `…/strato/?join=CODE`. Rooms are cached per code, because Trystero allows one join per room name per page.
-- **Joining** (`src/lib/net/protocol.ts`):
-  1. The host announces itself to each new peer (`host`, with an `epoch` and its seat).
-  2. The guest answers that peer only, with `hello`, containing its secret device id (random, kept in `localStorage`) and its name.
-  3. The host stores only the SHA-256 of the id as the seat's `key`.
-  4. Guests accept game messages (`lobby`, `sync`, `update`, `nope`, `closed`) only from the peer that announced itself as host, so other guests can't impersonate it.
-  5. Every incoming message is shape-checked (`isMessage`) before it's used.
+- **Identity and joining** (`src/lib/net/identity.ts`, `src/lib/net/protocol.ts`):
+  - Each device has its own ECDSA P-256 keypair in `localStorage`. The fingerprint of its public key is the seat `key`, and the private key never leaves the device.
+  - The host announces itself to each new peer (`host`): its public key, its signature over the room code and `epoch`, and a one-time challenge sent only to that peer.
+  - The guest checks the signature and, once it knows the seats, that the key owns the seat the announcer names. It then answers that peer only with `hello`: its public key and a signature over the room and challenge.
+  - A captured signature is useless for any other challenge or room, so nobody can take someone else's seat or collect anything replayable.
+  - Guests accept game messages (`lobby`, `sync`, `update`, `nope`, `closed`) only from the peer they verified as host.
+  - Every incoming message is shape-checked (`isMessage`) before it's used.
 - **Moves:** guests send `act`. The host decides which seat a move is for from the key the sending peer proved, never from the message. It applies the move and sends everyone `update`: the new view, the events, the seats, who's connected, and a backup of the whole game. Guests run the same event handling as the host, so sounds, card flights, toasts and history all match.
 - **Rules of the table:** only the host can end the game; anyone can deal the next round; bots run on the host and flip their opening pair straight away.
 - **Someone leaves:** after WebRTC notices (about 10 seconds), their seat shows *away*. If they're holding up the game, the host sees "Let a bot play for Jess". The bot (`Game::set_bot`) keeps their seat, cards and total, and gives the seat back the moment they rejoin from Home. "Play again" gives anyone still away a stand-in bot automatically.
@@ -70,13 +71,13 @@ One device hosts and runs the engine. Everyone else is a guest: their device sen
   - Each later person in line waits another 6 seconds, in case the one before them is gone too.
 - **A host comes back:**
   - If its saved game is still the current one, Continue reopens the same room and guests reconnect on their own.
-  - If someone else took over in the meantime, it hears the newer epoch, steps down to a guest, and reclaims its seat. When two devices claim the same epoch, the lower seat wins.
+  - If someone else took over in the meantime, it hears the newer epoch and checks that the announcement is signed by another seat in this game. It then steps down to a guest and reclaims its seat. When two devices claim the same epoch, the lower seat wins.
 - **On screen:** each device shows whoever's turn it is, and its own grid when it's that device's turn or when it still has to flip its opening pair. Stats record only the device's own seat.
 - **Testing on one machine:** in development, `?profile=b` gives a tab its own device id, so two tabs can play each other.
 
 **Trade-offs:**
 - Because any device can take over, every device holds the full game, deck order included, so a determined player could read upcoming cards out of memory.
-- The protocol assumes friends: a modified client could still claim a newer epoch and disrupt a game.
+- A player in the game running a modified app could still take over as host (a newer epoch signed with their own seat key) and disrupt the game. Outsiders can't.
 - Some strict networks (often mobile data) block direct WebRTC connections, and there's no relay server to fall back on.
 
 ### Stats and the daily deal

@@ -16,7 +16,15 @@ import {
 } from '../engine';
 import { openRoom, type Room } from '../net/room';
 import {
-	hashKey,
+	fingerprint,
+	helloText,
+	hostText,
+	loadIdentity,
+	nonce,
+	verify,
+	type Identity
+} from '../net/identity';
+import {
 	isMessage,
 	newRoomCode,
 	successionRank,
@@ -404,10 +412,11 @@ export class GameStore {
 	// from the announced host. Every update carries a backup of the whole game, so if the host disappears
 	// the next connected person in seat order takes over, and a host that comes back steps down.
 
-	private myKey = '';
-	private secret = '';
+	private identity: Identity | null = null;
 	/** Host only: which seat key each connected peer has proven it holds. */
 	private peerKey = new Map<string, string>();
+	/** Host only: the one-time challenge sent to each peer, consumed by its hello. */
+	private challenges = new Map<string, string>();
 	/** Guest only: the newest full game from the host, for taking over if it disappears. */
 	private backup: string | null = null;
 	/** Guest only: the current host's game seat (-1 in the lobby), for settling two hosts at once. */
@@ -418,15 +427,25 @@ export class GameStore {
 	/** Guest only: whether this attempt ever reached the host, so a wrong code can time out. */
 	private reachedHost = false;
 
+	private get myKey(): string {
+		return this.identity?.key ?? '';
+	}
+
 	private async ensureKey() {
-		if (this.myKey) return;
-		let id = read<string>(CLIENT_KEY);
-		if (!id) {
-			id = crypto.randomUUID();
-			write(CLIENT_KEY, id);
+		if (this.identity) return;
+		let stored: string | null = null;
+		try {
+			stored = localStorage.getItem(CLIENT_KEY);
+		} catch {
+			stored = null;
 		}
-		this.secret = id;
-		this.myKey = await hashKey(id);
+		this.identity = await loadIdentity(stored, (jwks) => {
+			try {
+				localStorage.setItem(CLIENT_KEY, jwks);
+			} catch {
+				// Without storage the device gets a new identity next time, like a new phone.
+			}
+		});
 	}
 
 	/** Opens a room this device hosts and shows its lobby. */
@@ -478,16 +497,53 @@ export class GameStore {
 				else this.onGuestMessage(m, peer);
 			},
 			join: (peer) => {
-				if (this.online?.role === 'host') this.announce(peer);
+				if (this.online?.role === 'host') void this.announce(peer);
 			},
 			leave: (peer) => this.onPeerGone(peer)
 		});
 	}
 
-	private announce(peer?: string) {
+	/** Tells one peer (or every connected peer) that this device hosts, with a fresh challenge each. */
+	private async announce(peer?: string) {
 		const online = this.online;
-		if (online?.role !== 'host') return;
-		this.room?.send({ t: 'host', epoch: online.epoch, seat: online.me ?? -1, name: online.hostName }, peer);
+		await this.ensureKey();
+		if (online?.role !== 'host' || !this.identity || !this.room) return;
+		const sig = await this.identity.sign(hostText(online.code, online.epoch));
+		for (const target of peer ? [peer] : this.room.peers()) {
+			// Challenges are per peer and sent only to that peer, so nobody can borrow another's.
+			// An unanswered one is reused, so a reply to an earlier announcement still verifies.
+			const challenge = this.challenges.get(target) ?? nonce();
+			this.challenges.set(target, challenge);
+			this.room.send(
+				{
+					t: 'host',
+					epoch: online.epoch,
+					seat: online.me ?? -1,
+					name: online.hostName,
+					pub: this.identity.pub,
+					sig,
+					challenge
+				},
+				target
+			);
+		}
+	}
+
+	/** Checks a host announcement's signature, and that its key owns the seat it names when we know the seats. */
+	private async trustedHost(m: Extract<Message, { t: 'host' }>, seats: LobbySeat[]): Promise<boolean> {
+		const online = this.online;
+		if (!online || !(await verify(m.pub, hostText(online.code, m.epoch), m.sig))) return false;
+		if (seats.length === 0) return true;
+		const key = await fingerprint(m.pub);
+		return seats.some((s) => s.key === key && s.name === m.name);
+	}
+
+	private async sayHello(peer: string, challenge: string, name: string) {
+		const online = this.online;
+		await this.ensureKey();
+		if (!online || !this.identity) return;
+		const sig = await this.identity.sign(helloText(online.code, challenge));
+		this.room?.send({ t: 'hello', pub: this.identity.pub, sig, name }, peer);
 	}
 
 	/** What every update carries so any guest could take over. */
@@ -600,13 +656,22 @@ export class GameStore {
 		const online = this.online;
 		if (!online || online.role !== 'host') return;
 		if (m.t === 'host') {
-			// Another device thinks it's the host. The newer handover wins; a tie goes to the lower seat.
-			if (m.epoch > online.epoch || (m.epoch === online.epoch && m.seat < (online.me ?? -1))) this.stepDown(peer, m);
-			else this.announce(peer);
+			// Another device claims to host. Only a seat-holder that proves its key can take over,
+			// and only with a newer handover (a tie goes to the lower seat).
+			const newer = m.epoch > online.epoch || (m.epoch === online.epoch && m.seat < (online.me ?? -1));
+			const others = online.seats.filter((s) => !s.host);
+			if (newer && (await this.trustedHost(m, others))) this.stepDown(peer, m);
+			else void this.announce(peer);
 			return;
 		}
 		if (m.t === 'hello') {
-			const key = await hashKey(m.client.slice(0, 128));
+			const challenge = this.challenges.get(peer);
+			this.challenges.delete(peer);
+			if (!challenge || !(await verify(m.pub, helloText(online.code, challenge), m.sig))) {
+				this.room?.send({ t: 'nope', message: "Couldn't verify this device. Try joining again." }, peer);
+				return;
+			}
+			const key = await fingerprint(m.pub);
 			for (const [p, k] of this.peerKey) if (k === key && p !== peer) this.peerKey.delete(p);
 			let seat = online.seats.find((s) => s.key === key);
 			if (!seat) {
@@ -672,6 +737,7 @@ export class GameStore {
 		}
 		const key = this.peerKey.get(peer);
 		this.peerKey.delete(peer);
+		this.challenges.delete(peer);
 		// A guest who reloaded is already back on a new connection; the old one closing changes nothing.
 		if (!key || [...this.peerKey.values()].includes(key)) return;
 		online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: false } : s));
@@ -737,6 +803,21 @@ export class GameStore {
 		this.screen = 'lobby';
 	}
 
+	/** A guest hears from a host: follow it if we have none (or two claimed at once), and it proves itself. */
+	private async onHostAnnounced(m: Extract<Message, { t: 'host' }>, peer: string) {
+		const online = this.online;
+		if (!online || online.role !== 'guest') return;
+		const tieBreak = m.epoch === online.epoch && m.seat < this.hostSeat && peer !== this.hostPeer;
+		if (!((this.hostPeer === null && m.epoch >= online.epoch) || tieBreak)) return;
+		if (!(await this.trustedHost(m, online.seats))) return;
+		clearTimeout(this.migrateTimer);
+		this.hostPeer = peer;
+		this.hostSeat = m.seat;
+		online.epoch = m.epoch;
+		online.hostName = m.name;
+		await this.sayHello(peer, m.challenge, this.rejoin?.name ?? this.myName());
+	}
+
 	private myName(): string {
 		const online = this.online;
 		if (!online) return '';
@@ -748,15 +829,7 @@ export class GameStore {
 		const online = this.online;
 		if (!online || online.role !== 'guest') return;
 		if (m.t === 'host') {
-			const tieBreak = m.epoch === online.epoch && m.seat < this.hostSeat && peer !== this.hostPeer;
-			if ((this.hostPeer === null && m.epoch >= online.epoch) || tieBreak) {
-				clearTimeout(this.migrateTimer);
-				this.hostPeer = peer;
-				this.hostSeat = m.seat;
-				online.epoch = m.epoch;
-				online.hostName = m.name;
-				this.room?.send({ t: 'hello', client: this.secret, name: this.rejoin?.name ?? this.myName() }, peer);
-			}
+			void this.onHostAnnounced(m, peer);
 			return;
 		}
 		// Game messages count only from the announced host, so other guests can't pose as it.
@@ -859,6 +932,7 @@ export class GameStore {
 		online.hostName = me;
 		this.hostPeer = null;
 		this.peerKey.clear();
+		this.challenges.clear();
 		write(GUEST_KEY, null);
 		this.rejoin = null;
 		if (playing && this.engine) {
@@ -871,7 +945,7 @@ export class GameStore {
 			online.status = 'lobby';
 			this.screen = 'lobby';
 		}
-		this.announce();
+		void this.announce();
 		this.showToast("The host left, so you're hosting now", 'sky');
 	}
 
@@ -885,14 +959,16 @@ export class GameStore {
 		write(SAVE_KEY, null);
 		this.hasSave = false;
 		this.peerKey.clear();
+		this.challenges.clear();
 		online.role = 'guest';
+		online.status = 'away';
 		online.epoch = m.epoch;
 		online.hostName = m.name;
 		this.hostPeer = peer;
 		this.hostSeat = m.seat;
 		this.rejoin = { code: online.code, name };
 		write(GUEST_KEY, this.rejoin);
-		this.room?.send({ t: 'hello', client: this.secret, name }, peer);
+		void this.sayHello(peer, m.challenge, name);
 	}
 
 	private setPending(value: boolean) {
@@ -935,6 +1011,7 @@ export class GameStore {
 		this.hostSeat = -1;
 		this.backup = null;
 		this.peerKey.clear();
+		this.challenges.clear();
 		this.online = null;
 		this.setPending(false);
 		if (toHome) {

@@ -8,6 +8,8 @@ const APP_ID = 'parker-codes.github.io/strato';
 
 export interface Room {
 	send(message: Message, to?: string): void;
+	/** Everyone currently connected. */
+	peers(): string[];
 	leave(): void;
 }
 
@@ -66,6 +68,7 @@ export function openRoom(code: string, handlers: RoomHandlers): Room {
 	const current = entry;
 	return {
 		send: (message, to) => current.send(message, to),
+		peers: () => [...current.peers],
 		leave: () => current.leave()
 	};
 }

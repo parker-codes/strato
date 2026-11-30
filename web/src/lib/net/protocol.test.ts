@@ -65,14 +65,16 @@ describe('message validation', () => {
 		expect(isMessage(null)).toBe(false);
 		expect(isMessage('hello')).toBe(false);
 		expect(isMessage({ t: 'boom' })).toBe(false);
-		expect(isMessage({ t: 'hello', client: 5, name: 'x' })).toBe(false);
+		expect(isMessage({ t: 'hello', pub: 'nope', sig: 'x', name: 'x' })).toBe(false);
 		expect(isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: {}, events: [] })).toBe(false);
 		expect(isMessage({ t: 'act', action: 'swap' })).toBe(false);
 	});
 
 	it('accepts well-formed messages', () => {
-		expect(isMessage({ t: 'hello', client: 'abc', name: 'Jess' })).toBe(true);
-		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess' })).toBe(true);
+		const pub = { kty: 'EC', crv: 'P-256', x: 'a', y: 'b' };
+		expect(isMessage({ t: 'hello', pub, sig: 's', name: 'Jess' })).toBe(true);
+		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess', pub, sig: 's', challenge: 'c' })).toBe(true);
+		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess' })).toBe(false);
 		expect(
 			isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] })
 		).toBe(true);
