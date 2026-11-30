@@ -45,17 +45,17 @@ import {
 	type StatsData
 } from './stats';
 
-const SAVE_KEY = 'strato:game:v1';
-const SETTINGS_KEY = 'strato:settings:v1';
-const STATS_KEY = 'strato:stats:v1';
-/** A guest's last online game, so they can rejoin after closing the app. */
-const GUEST_KEY = 'strato:guest:v1';
-// In development `?profile=b` gives a tab its own device id, so two tabs can play each other.
-const CLIENT_KEY =
-	'strato:client:v1' +
-	(import.meta.env.DEV && typeof location !== 'undefined'
+// In development `?profile=b` makes a tab a separate device (its own key and storage), so tabs can play each other.
+const PROFILE =
+	import.meta.env.DEV && typeof location !== 'undefined'
 		? (new URLSearchParams(location.search).get('profile') ?? '')
-		: '');
+		: '';
+const SAVE_KEY = 'strato:game:v1' + PROFILE;
+const SETTINGS_KEY = 'strato:settings:v1' + PROFILE;
+const STATS_KEY = 'strato:stats:v1' + PROFILE;
+/** A guest's last online game, so they can rejoin after closing the app. */
+const GUEST_KEY = 'strato:guest:v1' + PROFILE;
+const CLIENT_KEY = 'strato:client:v1' + PROFILE;
 
 /** Who this device is in an online game. */
 export interface Online {
@@ -407,9 +407,9 @@ export class GameStore {
 
 	// ---- online play: one device hosts and runs the engine; the others send moves and show what it sends ----
 	//
-	// Joining: the host announces itself to each new peer ('host'); the guest answers only that peer with
-	// 'hello' and its secret device id, which the host keeps as a hash. Guests accept game messages only
-	// from the announced host. Every update carries a backup of the whole game, so if the host disappears
+	// Joining: the host announces itself to each new peer ('host'), signed for that peer alone; the guest
+	// answers with 'hello', signing the host's one-time challenge with its device key. Guests accept game
+	// messages only from the announced host. Every update carries a backup of the whole game, so if the host disappears
 	// the next connected person in seat order takes over, and a host that comes back steps down.
 
 	private identity: Identity | null = null;
@@ -421,6 +421,8 @@ export class GameStore {
 	private backup: string | null = null;
 	/** Guest only: the current host's game seat (-1 in the lobby), for settling two hosts at once. */
 	private hostSeat = -1;
+	/** Guest only: when we started following the current host. */
+	private hostSince = 0;
 	private migrateTimer: ReturnType<typeof setTimeout> | undefined;
 	private pendingTimer: ReturnType<typeof setTimeout> | undefined;
 	private connectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -512,31 +514,31 @@ export class GameStore {
 		const online = this.online;
 		await this.ensureKey();
 		if (online?.role !== 'host' || !this.identity || !this.room) return;
-		const sig = await this.identity.sign(hostText(online.code, online.epoch));
-		for (const target of peer ? [peer] : this.room.peers()) {
+		const identity = this.identity;
+		const room = this.room;
+		const seat = online.me ?? -1;
+		for (const target of peer ? [peer] : room.peers()) {
 			// Challenges are per peer and sent only to that peer, so nobody can borrow another's.
 			// An unanswered one is reused, so a reply to an earlier announcement still verifies.
 			const challenge = this.challenges.get(target) ?? nonce();
 			this.challenges.set(target, challenge);
-			this.room.send(
-				{
-					t: 'host',
-					epoch: online.epoch,
-					seat: online.me ?? -1,
-					name: online.hostName,
-					pub: this.identity.pub,
-					sig,
-					challenge
-				},
-				target
-			);
+			const claim = { code: online.code, epoch: online.epoch, seat, name: online.hostName, challenge, to: target };
+			const sig = await identity.sign(hostText(claim));
+			room.send({ t: 'host', epoch: claim.epoch, seat, name: claim.name, pub: identity.pub, sig, challenge }, target);
 		}
 	}
 
-	/** Checks a host announcement's signature, and that its key owns the seat it names when we know the seats. */
+	/**
+	 * Checks a host announcement was signed for this device (so it can't be relayed), and that its key
+	 * owns the seat and name it claims when we know the seats.
+	 */
 	private async trustedHost(m: Extract<Message, { t: 'host' }>, seats: LobbySeat[]): Promise<boolean> {
 		const online = this.online;
-		if (!online || !(await verify(m.pub, hostText(online.code, m.epoch), m.sig))) return false;
+		const room = this.room;
+		if (!online || !room) return false;
+		const claim = { code: online.code, epoch: m.epoch, seat: m.seat, name: m.name, challenge: m.challenge, to: await room.self() };
+		if (!(await verify(m.pub, hostText(claim), m.sig))) return false;
+		if (m.seat >= 0 && this.view && this.view.players[m.seat]?.name !== m.name) return false;
 		if (seats.length === 0) return true;
 		const key = await fingerprint(m.pub);
 		return seats.some((s) => s.key === key && s.name === m.name);
@@ -660,11 +662,12 @@ export class GameStore {
 		const online = this.online;
 		if (!online || online.role !== 'host') return;
 		if (m.t === 'host') {
-			// Another device claims to host. Only a seat-holder that proves its key can take over,
-			// and only with a newer handover (a tie goes to the lower seat).
+			// Another device claims to host: real only if someone took over while we were gone. It must hold
+			// a seat, have a newer handover (a tie goes to the lower seat), and not be our guest right now.
 			const newer = m.epoch > online.epoch || (m.epoch === online.epoch && m.seat < (online.me ?? -1));
 			const others = online.seats.filter((s) => !s.host);
-			if (newer && (await this.trustedHost(m, others))) this.stepDown(peer, m);
+			const ourGuest = this.peerKey.has(peer) || [...this.peerKey.values()].includes(await fingerprint(m.pub));
+			if (newer && !ourGuest && (await this.trustedHost(m, others))) this.stepDown(peer, m);
 			else void this.announce(peer);
 			return;
 		}
@@ -811,12 +814,19 @@ export class GameStore {
 	private async onHostAnnounced(m: Extract<Message, { t: 'host' }>, peer: string) {
 		const online = this.online;
 		if (!online || online.role !== 'guest') return;
-		const tieBreak = m.epoch === online.epoch && m.seat < this.hostSeat && peer !== this.hostPeer;
+		// Two hosts at once only happens right after a handover, so a lower seat wins only then.
+		const tieBreak =
+			m.epoch === online.epoch &&
+			online.epoch > 0 &&
+			Date.now() - this.hostSince < 30000 &&
+			m.seat < this.hostSeat &&
+			peer !== this.hostPeer;
 		if (!((this.hostPeer === null && m.epoch >= online.epoch) || tieBreak)) return;
 		if (!(await this.trustedHost(m, online.seats))) return;
 		clearTimeout(this.migrateTimer);
 		this.hostPeer = peer;
 		this.hostSeat = m.seat;
+		this.hostSince = Date.now();
 		online.epoch = m.epoch;
 		online.hostName = m.name;
 		await this.sayHello(peer, m.challenge, this.rejoin?.name ?? this.myName());
@@ -970,6 +980,7 @@ export class GameStore {
 		online.hostName = m.name;
 		this.hostPeer = peer;
 		this.hostSeat = m.seat;
+		this.hostSince = Date.now();
 		this.rejoin = { code: online.code, name };
 		write(GUEST_KEY, this.rejoin);
 		void this.sayHello(peer, m.challenge, name);
