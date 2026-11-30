@@ -101,6 +101,7 @@ const WIDE_CHROME = 225; // the same with piles and buttons side by side (measur
 const AVATAR_ROW = 88;
 const OPP_ROW_EXTRA = 60; // an opponent grid's name line, padding and gaps
 const MIN_OW = 22; // smallest opponent card whose number still reads
+const OPP_MIN_WIDTH = 150; // an opponent panel narrower than this can't show a name and score
 const KEEP = 0.85; // showing everyone may shrink your own cards by at most this much
 
 /**
@@ -120,6 +121,7 @@ export function tableLayout(vw: number, vh: number, players: number): TableLayou
 	const byWidth = Math.min(36, (vw - 64 - (opponents - 1) * 12) / opponents / 4.9);
 	const byHeight = (vh - chrome - KEEP * single * rows - OPP_ROW_EXTRA) / 4.2;
 	const ow = Math.min(byWidth, byHeight);
-	if (opponents < 1 || ow < MIN_OW) return { all: false, cw: single, ow: 0 };
+	const rowWidth = opponents * Math.max(ow * 4 + 34, OPP_MIN_WIDTH) + (opponents - 1) * 12;
+	if (opponents < 1 || ow < MIN_OW || rowWidth > vw - 48) return { all: false, cw: single, ow: 0 };
 	return { all: true, cw: size(ow * 4.2 + OPP_ROW_EXTRA), ow };
 }

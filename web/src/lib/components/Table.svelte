@@ -435,7 +435,7 @@
 				<div class="opp-head">
 					<span class="avatar sm" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
-					<span class="opp-score">showing <strong>{p.visible_score}</strong></span>
+					<span class="opp-score" aria-label="showing {p.visible_score}"><span class="word">showing</span><strong>{p.visible_score}</strong></span>
 				</div>
 				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} hide={hiddenFor(p.id)} />
 				{#if hiddenCount(p.grid) <= 2 && hiddenCount(p.grid) > 0 && phase.phase === 'turn'}
@@ -693,6 +693,7 @@
 		position: relative;
 		height: 100dvh;
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: auto auto minmax(0, 1fr) auto;
 		grid-template-areas: 'head' 'seats' 'center' 'mine';
 		gap: 10px;
@@ -703,11 +704,12 @@
 			var(--bg);
 	}
 
+	/* Equal side columns keep the score chips centred over the table whatever the brand and tools widths. */
 	header {
 		grid-area: head;
-		display: flex;
+		display: grid;
+		grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
 		align-items: center;
-		justify-content: space-between;
 		gap: 12px;
 		min-height: 44px;
 	}
@@ -743,9 +745,9 @@
 	}
 
 	.chips {
+		grid-column: 2;
 		display: none;
 		gap: 6px;
-		flex: 1 1 auto;
 		/* One row only: the card sizes assume a single-line header. */
 		flex-wrap: nowrap;
 		overflow: hidden;
@@ -779,6 +781,8 @@
 	}
 
 	.tools {
+		grid-column: 3;
+		justify-self: end;
 		display: flex;
 		gap: 8px;
 	}
@@ -916,7 +920,12 @@
 		gap: 12px;
 	}
 
+	/* Sized by the row, not its name line: 200px when there's room, shrinking to fit (never under its grid or
+	   150px), so long names can't push the row off screen. */
 	.opp {
+		container-type: inline-size;
+		flex: 0 1 200px;
+		min-width: max(calc(var(--ow) * 4 + 34px), 150px);
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -924,7 +933,6 @@
 		border-radius: 14px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		min-width: 0;
 	}
 
 	/* Whoever is moving right now. */
@@ -941,6 +949,7 @@
 	}
 
 	.opp-name {
+		min-width: 0;
 		font-weight: 600;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -955,6 +964,18 @@
 
 	.opp-score strong {
 		color: var(--text);
+	}
+
+	.opp-score .word {
+		margin-right: 4px;
+	}
+
+	/* Tight panels keep the name and number; the bot icon still says it's a bot. */
+	@container (max-width: 170px) {
+		.opp-score .word,
+		.opp-name .bot-tag {
+			display: none;
+		}
 	}
 
 	.warn {
