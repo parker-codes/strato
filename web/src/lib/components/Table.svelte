@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { hapticsSupported } from '../audio/haptics';
 	import { cubicIn, cubicOut } from 'svelte/easing';
 	import { fly as slide } from 'svelte/transition';
 	import type { PlayerId } from '../engine/types';
@@ -376,6 +377,15 @@
 			>
 				Sound: {game.settings.muted ? 'off' : 'on'}
 			</button>
+			{#if hapticsSupported}
+				<button
+					type="button"
+					class="btn-ghost"
+					onclick={() => game.saveSettings({ haptics: !game.settings.haptics })}
+				>
+					Vibration: {game.settings.haptics ? 'on' : 'off'}
+				</button>
+			{/if}
 			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
 			<button
 				type="button"

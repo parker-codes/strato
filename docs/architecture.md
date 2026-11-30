@@ -44,6 +44,14 @@ Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg
 - `src/lib/audio/sfx.ts`: Web Audio synthesized sounds. They are stand-ins for CC0 files (Kenney, uisfx) and can be swapped without touching callers.
 - `src/lib/components/`: `Table` (the game screen, plus card-flight animations), `Card`, `Grid`, `Home`, `RoundOver`, `MatchOver`, `Scores`, `Sheet`, `HowToPlay`.
 
+### Installable app
+
+`static/manifest.webmanifest` plus the icons in `static/icons/` (made from `icons/icon.svg`) make the site installable. `src/service-worker.ts` precaches each release's app shell, scripts, the engine's WebAssembly and static files, and serves them offline. Google Fonts are cached as they're used. Paths are relative to wherever the worker is served, so the GitHub Pages sub-path works. On Chromium browsers the new-game screen shows an "Install app" button; on iOS it shows a one-line "Add to Home Screen" hint instead.
+
+`src/lib/audio/haptics.ts` vibrates for your own flips and swaps, column clears, the last round, your turn coming round after bots, mistakes, and wins. It can be switched off in the menu. iOS Safari has no Vibration API, so there it does nothing.
+
+To test the service worker, run the production build with the `web-preview` launch config (`pnpm build && pnpm preview`). The dev server doesn't exercise it.
+
 Layout is CSS-only and sized from the viewport (`--cw`, `--ow`, `--pw` card widths), so phones, foldables and desktops fit without scrolling. Below 700px wide, other players are avatars you can tap to see their grid; at 700px and wider, their grids are shown across the top.
 
 ## Testing

@@ -12,6 +12,8 @@
 	let bots = $state<(Difficulty | null)[]>(initialNames.map((_, i) => game.settings.bots[i] ?? null));
 
 	const KINDS: (Difficulty | null)[] = [null, 'novice', 'intermediate', 'master'];
+	// iOS has no install prompt; people add the app from Safari's Share menu instead.
+	const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 	const KIND_NAME: Record<Difficulty, string> = {
 		novice: 'Novice bot',
 		intermediate: 'Intermediate bot',
@@ -165,11 +167,17 @@
 		<div class="links">
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>House rules</button>
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'how')}>How to play</button>
+			{#if game.canInstall}
+				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install app</button>
+			{/if}
 		</div>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 		<button type="submit" class="btn btn-amber deal">Deal cards</button>
+		{#if ios && !game.installed}
+			<p class="ios-hint">Play full screen: tap Share, then “Add to Home Screen”.</p>
+		{/if}
 	</form>
 </main>
 
@@ -419,6 +427,17 @@
 
 	.links .btn-ghost {
 		flex: 1;
+	}
+
+	.install {
+		border-color: var(--sky);
+	}
+
+	.ios-hint {
+		margin: 0;
+		text-align: center;
+		font-size: 13px;
+		color: var(--muted);
 	}
 
 	.error {
