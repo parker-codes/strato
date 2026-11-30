@@ -6,7 +6,7 @@ A Skyjo-style card game for the browser. Players try to keep the lowest total in
 
 - `strato/`: the rules engine, a pure Rust library. A `Game` takes `Action`s through `Game::apply`, returns `Event`s, and exposes a public `GameView` that hides only the deck order. Games are seeded, so the same seed and actions always replay the same game, and the whole state serializes with serde.
 - `strato-wasm/`: a JSON-in, JSON-out WebAssembly wrapper around the engine.
-- `web/`: the SvelteKit app (static, no server). Pass-and-play on one device; the game saves to the browser after every move so it can be resumed. It's an installable PWA that plays offline once loaded, with vibration feedback on Android, per-player stats and streaks, and a daily deal (the same cards for everyone each day, one round against a Master and an Intermediate bot).
+- `web/`: the SvelteKit app (static, no server). Pass-and-play on one device; the game saves to the browser after every move so it can be resumed. It's an installable PWA that plays offline once loaded, with vibration feedback on Android, per-player stats and streaks, and a daily deal (the same cards for everyone each day, one round against a Master and an Intermediate bot). Online play connects phones directly: one phone hosts, friends join with a four-letter code or an invite link.
 - `docs/architecture.md`: how the engine, the WebAssembly bridge and the app fit together.
 - `docs/multiplayer-v2.md`: the plan for remote play and bots.
 

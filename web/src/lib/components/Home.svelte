@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { Difficulty, Rules } from '../engine/types';
+	import { cleanCode, isCode } from '../net/protocol';
 	import { game } from '../game/store.svelte';
 	import { dailyStreak, dateKey } from '../game/stats';
 	import HowToPlay from './HowToPlay.svelte';
@@ -45,7 +47,26 @@
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
-	let sheet = $state<'none' | 'rules' | 'how' | 'stats'>('none');
+	let sheet = $state<'none' | 'rules' | 'how' | 'stats' | 'online'>('none');
+	let onlineName = $state(game.settings.myName || game.settings.names.find((n) => n.trim()) || '');
+	let joinCode = $state('');
+
+	onMount(() => {
+		// Invite links look like …/strato/?join=KQ7S: open straight to joining.
+		const params = new URLSearchParams(location.search);
+		const code = cleanCode(params.get('join') ?? '');
+		if (code) {
+			joinCode = code;
+			sheet = 'online';
+			history.replaceState(null, '', location.pathname);
+		}
+	});
+
+	function join() {
+		if (!isCode(joinCode)) return;
+		sheet = 'none';
+		game.joinOnline(joinCode, onlineName);
+	}
 	const today = $derived(game.todaysDaily);
 	const streak = $derived(dailyStreak(game.stats, dateKey()));
 	let error = $state<string | null>(null);
@@ -86,8 +107,21 @@
 		<h1>STRATO</h1>
 	</div>
 
+	{#if game.toast && !game.online}
+		<p class="notice" role="status">{game.toast.text}</p>
+	{/if}
+
 	{#if game.hasSave}
 		<button type="button" class="btn btn-sky continue" onclick={() => game.resume()}>Continue game</button>
+	{/if}
+	{#if game.rejoin}
+		<button
+			type="button"
+			class="btn btn-sky continue"
+			onclick={() => game.rejoin && game.joinOnline(game.rejoin.code, game.rejoin.name)}
+		>
+			Rejoin online game {game.rejoin.code}
+		</button>
 	{/if}
 
 	<form
@@ -192,6 +226,10 @@
 				{/if}
 			</small>
 		</button>
+		<button type="button" class="btn btn-navy daily" onclick={() => (sheet = 'online')}>
+			<span>Play online</span>
+			<small>Everyone plays on their own phone</small>
+		</button>
 		{#if ios && !game.installed}
 			<p class="ios-hint">Play full screen: tap Share, then “Add to Home Screen”.</p>
 		{/if}
@@ -224,6 +262,41 @@
 				<span class="switch" aria-hidden="true"></span>
 				<span>Double the score of whoever goes out without the lowest</span>
 			</label>
+		</div>
+	</Sheet>
+{:else if sheet === 'online'}
+	<Sheet title="Play online" onclose={() => (sheet = 'none')}>
+		<div class="online">
+			<label class="field-col">
+				<span>Your name</span>
+				<input type="text" maxlength="14" autocomplete="nickname" placeholder="Name" bind:value={onlineName} />
+			</label>
+			<button type="button" class="btn btn-amber" onclick={() => ((sheet = 'none'), game.hostOnline(onlineName))}>
+				Host a game
+			</button>
+			<p class="or">or join a friend's game</p>
+			<form
+				class="join"
+				onsubmit={(e) => {
+					e.preventDefault();
+					join();
+				}}
+			>
+				<label class="visually-hidden" for="code">Room code</label>
+				<input
+					id="code"
+					class="code"
+					type="text"
+					inputmode="text"
+					autocapitalize="characters"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder="CODE"
+					value={joinCode}
+					oninput={(e) => (joinCode = cleanCode(e.currentTarget.value))}
+				/>
+				<button type="submit" class="btn btn-sky" disabled={!isCode(joinCode)}>Join</button>
+			</form>
 		</div>
 	</Sheet>
 {:else if sheet === 'stats'}
@@ -473,6 +546,61 @@
 		font-size: 12px;
 		letter-spacing: 0;
 		text-transform: none;
+	}
+
+	.notice {
+		margin: 0;
+		max-width: 420px;
+		text-align: center;
+		color: var(--amber);
+		font-size: 14px;
+	}
+
+	.online {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	.field-col {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.field-col input {
+		padding-right: 12px;
+	}
+
+	.or {
+		margin: 4px 0 0;
+		text-align: center;
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.join {
+		display: flex;
+		gap: 10px;
+	}
+
+	.join .code {
+		flex: 1;
+		min-width: 0;
+		height: 52px;
+		padding: 0 12px;
+		text-align: center;
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 24px;
+		letter-spacing: 0.2em;
+		text-transform: uppercase;
+	}
+
+	.join .btn:disabled {
+		opacity: 0.5;
 	}
 
 	.install {

@@ -57,12 +57,20 @@ function update(data: StatsData, name: string, change: (p: PlayerStats) => Playe
 	return { ...data, players: { ...data.players, [key]: change({ ...current, name }) } };
 }
 
-function humans(view: GameView): { id: PlayerId; name: string }[] {
-	return view.players.filter((p) => p.bot === null).map((p) => ({ id: p.id, name: p.name }));
+/** Humans whose stats this device keeps: everyone in pass-and-play, just `only` in an online game. */
+function humans(view: GameView, only?: PlayerId | null): { id: PlayerId; name: string }[] {
+	return view.players
+		.filter((p) => p.bot === null && (only === undefined || only === null || p.id === only))
+		.map((p) => ({ id: p.id, name: p.name }));
 }
 
-export function recordRound(data: StatsData, view: GameView, result: RoundResult): StatsData {
-	return humans(view).reduce((acc, h) => {
+export function recordRound(
+	data: StatsData,
+	view: GameView,
+	result: RoundResult,
+	only?: PlayerId | null
+): StatsData {
+	return humans(view, only).reduce((acc, h) => {
 		const score = result.scored[h.id];
 		return update(acc, h.name, (p) => ({
 			...p,
@@ -72,15 +80,20 @@ export function recordRound(data: StatsData, view: GameView, result: RoundResult
 	}, data);
 }
 
-export function recordClear(data: StatsData, view: GameView, player: PlayerId): StatsData {
+export function recordClear(
+	data: StatsData,
+	view: GameView,
+	player: PlayerId,
+	only?: PlayerId | null
+): StatsData {
 	const p = view.players[player];
-	if (!p || p.bot !== null) return data;
+	if (!p || p.bot !== null || (only !== undefined && only !== null && only !== player)) return data;
 	return update(data, p.name, (s) => ({ ...s, columnsCleared: s.columnsCleared + 1 }));
 }
 
-export function recordMatch(data: StatsData, view: GameView): StatsData {
+export function recordMatch(data: StatsData, view: GameView, only?: PlayerId | null): StatsData {
 	const levels = LEVELS.filter((l) => view.players.some((p) => p.bot === l));
-	return humans(view).reduce((acc, h) => {
+	return humans(view, only).reduce((acc, h) => {
 		const won = view.winners.includes(h.id);
 		return update(acc, h.name, (p) => {
 			const streak = won ? p.streak + 1 : 0;

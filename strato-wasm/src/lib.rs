@@ -111,6 +111,14 @@ impl WasmGame {
             .map(|a| to_json(&a))
     }
 
+    /// Hands a seat to a bot (`"novice"`, `"intermediate"`, `"master"`) or back to a person (`"null"`).
+    pub fn set_bot(&mut self, player: usize, bot: &str) -> Result<(), JsValue> {
+        let bot: Option<Difficulty> = serde_json::from_str(bot).map_err(|e| error("bad_bot", e))?;
+        self.inner
+            .set_bot(PlayerId(player), bot)
+            .map_err(|e| error("unknown_player", e))
+    }
+
     /// `[[player, action], …]` for every action that would succeed now.
     pub fn legal_actions(&self) -> String {
         to_json(&self.inner.legal_actions())

@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import {
+	cleanCode,
+	isCode,
+	isMessage,
+	newRoomCode,
+	successionRank,
+	uniqueName,
+	type LobbySeat
+} from './protocol';
+
+describe('room codes', () => {
+	it('are four unambiguous characters', () => {
+		for (let i = 0; i < 200; i++) {
+			const code = newRoomCode();
+			expect(isCode(code)).toBe(true);
+			expect(code).not.toMatch(/[01ILO]/);
+		}
+	});
+
+	it('are cleaned up from whatever people type', () => {
+		expect(cleanCode(' kq7s ')).toBe('KQ7S');
+		expect(cleanCode('kq-7s-extra')).toBe('KQ7S');
+		expect(isCode('KQ7')).toBe(false);
+		expect(isCode('KQ7O')).toBe(false);
+	});
+});
+
+describe('seat names', () => {
+	it('stay unique so seats can be matched after shuffling', () => {
+		expect(uniqueName('Kai', ['Parker'])).toBe('Kai');
+		expect(uniqueName('Kai', ['Kai', 'Kai 2'])).toBe('Kai 3');
+		expect(uniqueName('  ', [])).toBe('Player');
+		expect(uniqueName('A very long name indeed', [])).toHaveLength(14);
+	});
+});
+
+
+describe('host succession', () => {
+	const seats: LobbySeat[] = [
+		{ name: 'Parker', bot: null, host: true, online: false },
+		{ name: 'Nova', bot: 'master', online: true },
+		{ name: 'Jess', bot: null, online: true },
+		{ name: 'Sam', bot: null, online: true },
+		{ name: 'Lee', bot: null, online: false, standIn: true }
+	];
+	const order = ['Sam', 'Parker', 'Nova', 'Jess', 'Lee'];
+	const connected = [true, false, true, true, true];
+
+	it('goes to connected people in seat order, never the old host, bots or stand-ins', () => {
+		expect(successionRank(seats, connected, order, 'Sam')).toBe(0);
+		expect(successionRank(seats, connected, order, 'Jess')).toBe(1);
+		expect(successionRank(seats, connected, order, 'Nova')).toBe(-1);
+		expect(successionRank(seats, connected, order, 'Lee')).toBe(-1);
+	});
+
+	it('uses lobby order before the game starts', () => {
+		expect(successionRank(seats, [], [], 'Jess')).toBe(0);
+		expect(successionRank(seats, [], [], 'Sam')).toBe(1);
+	});
+});
+
+describe('message validation', () => {
+	it('drops anything malformed', () => {
+		expect(isMessage(null)).toBe(false);
+		expect(isMessage('hello')).toBe(false);
+		expect(isMessage({ t: 'boom' })).toBe(false);
+		expect(isMessage({ t: 'hello', pub: 'nope', sig: 'x', name: 'x' })).toBe(false);
+		expect(isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: {}, events: [] })).toBe(false);
+		expect(isMessage({ t: 'act', action: 'swap' })).toBe(false);
+	});
+
+	it('accepts well-formed messages', () => {
+		const pub = { kty: 'EC', crv: 'P-256', x: 'a', y: 'b' };
+		expect(isMessage({ t: 'hello', pub, sig: 's', name: 'Jess' })).toBe(true);
+		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess', pub, sig: 's', challenge: 'c' })).toBe(true);
+		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess' })).toBe(false);
+		expect(
+			isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] })
+		).toBe(true);
+	});
+});

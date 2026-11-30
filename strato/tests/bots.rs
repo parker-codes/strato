@@ -321,3 +321,34 @@ fn master_will_not_throw_away_a_bad_draw_to_go_out_into_a_doubled_score() {
         other => panic!("Master should swap into a face-up card, not {other:?}"),
     }
 }
+
+#[test]
+fn a_seat_can_be_handed_to_a_bot_mid_turn_and_back() {
+    let mut game = Game::with_seats(
+        vec![Seat::human("Ana"), Seat::human("Ben")],
+        Rules::default(),
+        21,
+        false,
+    )
+    .unwrap();
+    // Ben leaves mid-game while holding a card; a bot finishes his turn without losing anything.
+    for _ in 0..40 {
+        if matches!(game.view().phase, PhaseView::Turn { player: PlayerId(1), held: Some(_) }) {
+            break;
+        }
+        let (p, a) = game.legal_actions()[0];
+        game.apply(p, a).unwrap();
+    }
+    assert!(matches!(game.view().phase, PhaseView::Turn { player: PlayerId(1), held: Some(_) }));
+    let total = game.view().players[1].total;
+    game.set_bot(PlayerId(1), Some(Difficulty::Intermediate)).unwrap();
+    let action = game.bot_action(PlayerId(1), 5).expect("the stand-in bot can move");
+    game.apply(PlayerId(1), action).unwrap();
+    assert_eq!(game.view().players[1].total, total);
+
+    // Ben comes back: the seat is his again, and bots no longer move for it.
+    game.set_bot(PlayerId(1), None).unwrap();
+    assert_eq!(game.view().players[1].bot, None);
+    assert_eq!(game.bot_action(PlayerId(1), 5), None);
+    assert!(game.set_bot(PlayerId(9), None).is_err());
+}
