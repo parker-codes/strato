@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
-	import { slide } from 'svelte/transition';
+	import { fly, slide } from 'svelte/transition';
 	import type { Difficulty, Rules } from '../engine/types';
 	import { cleanCode, isCode } from '../net/protocol';
 	import { game } from '../game/store.svelte';
@@ -57,6 +57,10 @@
 	let joinCode = $state('');
 
 	onMount(() => {
+		const onpop = () => {
+			if (page === 'setup') page = 'start';
+		};
+		addEventListener('popstate', onpop);
 		// Invite links look like …/strato/?join=KQ7S: open straight to joining.
 		const params = new URLSearchParams(location.search);
 		const code = cleanCode(params.get('join') ?? '');
@@ -65,6 +69,7 @@
 			sheet = 'online';
 			history.replaceState(null, '', location.pathname);
 		}
+		return () => removeEventListener('popstate', onpop);
 	});
 
 	function join() {
@@ -117,7 +122,28 @@
 		confirmOnline = false;
 		const seatBots = seats.flatMap((s, i) => (s.bot ? [{ name: filled[i], bot: s.bot }] : []));
 		game.saveSettings({ rules: { ...rules }, shuffleSeats: shuffle });
+		leaveSetupEntry();
 		game.hostOnline(named[0] || game.settings.myName || '', seatBots);
+	}
+
+	/** start: the menu; setup: players and options for a new game. */
+	let page = $state<'start' | 'setup'>('start');
+
+	// Setup gets a history entry so the phone's back gesture returns to the menu.
+	function openSetup() {
+		error = null;
+		page = 'setup';
+		history.pushState({ strato: 'setup' }, '');
+	}
+
+	/** Once a game starts, Back shouldn't land on a setup page that's gone. */
+	function leaveSetupEntry() {
+		if (history.state?.strato === 'setup') history.replaceState(null, '');
+	}
+
+	function closeSetup() {
+		if (history.state?.strato === 'setup') history.back();
+		else page = 'start';
 	}
 
 	function deal() {
@@ -129,114 +155,156 @@
 			rules,
 			shuffle
 		);
+		if (!error) leaveSetupEntry();
 	}
 </script>
 
-<main class="home">
-	<div class="lockup">
-		<div class="mark big" aria-hidden="true"></div>
-		<h1>STRATO</h1>
-	</div>
-
-	{#if game.toast && !game.online}
-		<p class="notice" role="status">{game.toast.text}</p>
-	{/if}
-
-	{#if game.hasSave || game.rejoin}
-		<div class="continue">
-			{#if game.hasSave}
-				<button type="button" class="btn btn-sky" onclick={() => game.resume()}>Continue</button>
-			{/if}
-			{#if game.rejoin}
-				<button
-					type="button"
-					class="btn btn-sky"
-					onclick={() => game.rejoin && game.joinOnline(game.rejoin.code, game.rejoin.name)}
-				>
-					Rejoin {game.rejoin.code}
-				</button>
-			{/if}
+{#if page === 'start'}
+	<main class="home">
+		<div class="lockup">
+			<div class="mark big" aria-hidden="true"></div>
+			<h1>STRATO</h1>
 		</div>
-	{/if}
 
-	<form
-		class="setup"
-		onsubmit={(e) => {
-			e.preventDefault();
-			deal();
-		}}
-	>
-		<div class="row-head">
-			<h2>Players</h2>
-			<span class="count">{seats.length}/{MAX}</span>
-		</div>
-		<div class="players">
-			{#each seats as seat, i (seat.id)}
-				<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
-					<SeatRow
-						color={avatarColor(i)}
-						bot={seat.bot}
-						bind:name={seat.name}
-						editable
-						placeholder="Player {i + 1}"
-						label="Player {i + 1}"
-						kinds={KINDS}
-						onkind={(k) => setKind(seat, k)}
-						oninput={() => (seat.auto = false)}
-						onremove={seats.length > MIN ? () => remove(seat) : undefined}
-					/>
-				</div>
-			{/each}
-		</div>
-		{#if seats.length < MAX}
-			<div transition:slide={{ duration: 160 }}>
-				<AddSeat onperson={() => add()} ononline={() => goOnline()} onbot={(level) => add(level)} />
-			</div>
+		{#if game.toast && !game.online}
+			<p class="notice" role="status">{game.toast.text}</p>
 		{/if}
 
-		<label class="toggle">
-			<input type="checkbox" bind:checked={shuffle} />
-			<span class="switch" aria-hidden="true"></span>
-			<span>Randomize seats</span>
-		</label>
-
-		<div class="links">
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'house')}>Game options</button>
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>How to play</button>
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
-			{#if game.canInstall}
-				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install</button>
-			{/if}
-		</div>
-
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
-
-		<button type="submit" class="btn btn-amber deal" disabled={seats.length < TO_START}>
-			{seats.length < TO_START ? 'Add a player to start' : 'Start game'}
-		</button>
-		<div class="modes">
-			<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
-				<span>Daily deal</span>
-				<small>
-					{#if today}
-						Today: {today.score}{today.won ? ' · Won' : ''}
-					{:else if streak > 0}
-						{streak}-day streak
-					{:else}
-						Same cards for all
+		<div class="menu">
+			<div class="group">
+			{#if game.hasSave || game.rejoin}
+				<div class="continue">
+					{#if game.hasSave}
+						<button type="button" class="btn btn-sky" onclick={() => game.resume()}>Continue</button>
 					{/if}
-				</small>
-			</button>
-			<button type="button" class="btn btn-navy daily" onclick={() => (sheet = 'online')}>
-				<span>Join online</span>
-				<small>Enter a code</small>
-			</button>
+					{#if game.rejoin}
+						<button
+							type="button"
+							class="btn btn-sky"
+							onclick={() => game.rejoin && game.joinOnline(game.rejoin.code, game.rejoin.name)}
+						>
+							Rejoin {game.rejoin.code}
+						</button>
+					{/if}
+				</div>
+			{/if}
+
+			<button type="button" class="btn btn-amber deal" onclick={openSetup}>Create game</button>
+			</div>
+			<div class="group">
+			<div class="modes">
+				<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
+					<span>Daily deal</span>
+					<small>
+						{#if today}
+							Today: {today.score}{today.won ? ' · Won' : ''}
+						{:else if streak > 0}
+							{streak}-day streak
+						{:else}
+							Same cards for all
+						{/if}
+					</small>
+				</button>
+				<button type="button" class="btn btn-navy daily" onclick={() => (sheet = 'online')}>
+					<span>Join online</span>
+					<small>Enter a code</small>
+				</button>
+			</div>
+
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+			<div class="links">
+				<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>How to play</button>
+				<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
+				{#if game.canInstall}
+					<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install</button>
+				{/if}
+			</div>
+			{#if ios && !game.installed}
+				<p class="ios-hint">Install: Share › Add to Home Screen</p>
+			{/if}
+			</div>
 		</div>
-		{#if ios && !game.installed}
-			<p class="ios-hint">Install: Share › Add to Home Screen</p>
-		{/if}
-	</form>
-</main>
+	</main>
+{:else}
+	<main class="setup-page" in:fly={{ x: 40, duration: 220 }}>
+		<header class="bar">
+			<button type="button" class="icon-btn" aria-label="Back" onclick={closeSetup}>
+				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+					><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg
+				>
+			</button>
+			<h1>New game</h1>
+		</header>
+
+		<form
+			class="setup"
+			onsubmit={(e) => {
+				e.preventDefault();
+				deal();
+			}}
+		>
+			<div class="row-head">
+				<h2>Players</h2>
+				<span class="count">{seats.length}/{MAX}</span>
+			</div>
+			<div class="players">
+				{#each seats as seat, i (seat.id)}
+					<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
+						<SeatRow
+							color={avatarColor(i)}
+							bot={seat.bot}
+							bind:name={seat.name}
+							editable
+							placeholder="Player {i + 1}"
+							label="Player {i + 1}"
+							kinds={KINDS}
+							onkind={(k) => setKind(seat, k)}
+							oninput={() => (seat.auto = false)}
+							onremove={seats.length > MIN ? () => remove(seat) : undefined}
+						/>
+					</div>
+				{/each}
+			</div>
+			{#if seats.length < MAX}
+				<div transition:slide={{ duration: 160 }}>
+					<AddSeat onperson={() => add()} ononline={() => goOnline()} onbot={(level) => add(level)} />
+				</div>
+			{/if}
+
+			<div class="settings-row">
+				<label class="toggle">
+					<input type="checkbox" bind:checked={shuffle} />
+					<span class="switch" aria-hidden="true"></span>
+					<span>Randomize seats</span>
+				</label>
+				<button type="button" class="icon-btn" aria-label="Game options" title="Game options" onclick={() => (sheet = 'house')}>
+					<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
+						><path
+							d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.9"
+						/><path
+							d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.4 7.4 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 2.6-1.5l2.4 1 2-3.4-2-1.6Z"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.9"
+							stroke-linejoin="round"
+						/></svg
+					>
+				</button>
+			</div>
+
+			<div class="start-bar">
+				{#if error}<p class="error" role="alert">{error}</p>{/if}
+				<button type="submit" class="btn btn-amber deal" disabled={seats.length < TO_START}>
+					{seats.length < TO_START ? 'Add a player to start' : 'Start game'}
+				</button>
+			</div>
+		</form>
+	</main>
+{/if}
 
 {#if confirmOnline}
 	<Sheet title="Play online?" placement="center" onclose={() => (confirmOnline = false)}>
@@ -325,7 +393,7 @@
 		align-items: center;
 		/* `safe` keeps the top reachable when a short screen can't fit the form. */
 		justify-content: safe center;
-		gap: 18px;
+		gap: 40px;
 		padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
 		background:
 			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
@@ -389,20 +457,73 @@
 		color: var(--muted);
 	}
 
-	/* The seat list gives up height first, scrolling inside itself, so the page never scrolls. */
-	.home > :not(.setup),
-	.setup > :not(.players) {
-		flex-shrink: 0;
-	}
-
 	.players {
-		flex: 0 1 auto;
-		min-height: 54px;
-		overflow-y: auto;
-		scrollbar-width: none;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+	}
+
+	/* Logo, then Continue/Create, then everything else, each set apart. */
+	.menu {
+		width: min(100%, 420px);
+		display: flex;
+		flex-direction: column;
+		gap: 32px;
+	}
+
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.settings-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	/* Setup scrolls as a page when the list is long; Start game stays in reach at the bottom. */
+	.setup-page {
+		height: 100dvh;
+		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: max(12px, env(safe-area-inset-top)) 16px 0;
+		background:
+			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
+			var(--bg);
+	}
+
+	.bar {
+		width: min(100%, 420px);
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: 52px;
+	}
+
+	.bar h1 {
+		font-size: 24px;
+		letter-spacing: 0.02em;
+	}
+
+	.setup-page .setup {
+		flex: 1;
+		padding-top: 8px;
+	}
+
+	.start-bar {
+		position: sticky;
+		bottom: 0;
+		margin-top: auto;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 16px 0 max(16px, env(safe-area-inset-bottom));
+		background: linear-gradient(to top, var(--bg) 70%, rgba(11, 20, 38, 0));
 	}
 
 	input[type='text'] {
@@ -597,7 +718,11 @@
 
 	@media (max-height: 680px) {
 		.home {
-			gap: 10px;
+			gap: 24px;
+		}
+
+		.menu {
+			gap: 20px;
 		}
 
 		.setup {
