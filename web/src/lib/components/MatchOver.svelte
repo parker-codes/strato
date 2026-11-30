@@ -19,6 +19,8 @@
 				: `${winners[0]?.name ?? ''} wins!`
 	);
 	const rows = $derived(standings(view));
+	let primary = $state<HTMLButtonElement>();
+	$effect(() => primary?.focus());
 	const colors = ['#FBBF24', '#7DD3FC', '#4ADE80', '#F87160', '#7C83F7', '#EAF0FA'];
 	const confetti = Array.from({ length: 36 }, (_, i) => {
 		const a = (i / 36) * Math.PI * 2 + (i % 3) * 0.2;
@@ -36,7 +38,7 @@
 </script>
 
 <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="match-title">
-	<div class="burst" aria-hidden="true"></div>
+	<div class="burst" data-motion="still" aria-hidden="true"></div>
 	<div class="stage" aria-hidden="true">
 		{#each confetti as c, i (i)}
 			<span
@@ -69,7 +71,7 @@
 			{/each}
 		</ol>
 		<div class="actions">
-			<button type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
+			<button bind:this={primary} type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
 			<button type="button" class="btn btn-navy" onclick={onhome}>New players</button>
 		</div>
 	</div>

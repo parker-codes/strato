@@ -163,7 +163,13 @@
 	}
 </script>
 
-<div class="table" style="--opp-n: {Math.max(1, others.length)}">
+<p class="visually-hidden" role="status" aria-live="polite">{game.toast?.text ?? ''}</p>
+
+<div
+	class="table"
+	style="--opp-n: {Math.max(1, others.length)}"
+	inert={panel !== 'none' || game.overlay !== 'none'}
+>
 	<header>
 		<div class="brand">
 			<div class="mark logo" aria-hidden="true"></div>
@@ -233,7 +239,7 @@
 	<section class="center" aria-label="Draw area">
 		{#if game.toast}
 			{#key game.toast.id}
-				<div class="toast {game.toast.tone}" role="status">{game.toast.text}</div>
+				<div class="toast {game.toast.tone}" data-motion="still" aria-hidden="true">{game.toast.text}</div>
 			{/key}
 		{/if}
 
@@ -329,6 +335,8 @@
 	</section>
 </div>
 
+<p class="rotate">Turn your phone upright to play</p>
+
 {#each flights as f (f.id)}
 	<div
 		class="flight"
@@ -406,7 +414,7 @@
 <style>
 	.table {
 		--g: 8px;
-		--cw: min(calc((100vw - 56px) / 4), calc((100dvh - 350px) / 5.6), 112px);
+		--cw: max(28px, min(calc((100vw - 56px) / 4), calc((100dvh - 350px) / 5.6), 112px));
 		--pw: calc(var(--cw) * 0.8);
 		--hw: var(--cw);
 		--ow: 0px;
@@ -465,8 +473,11 @@
 	.chips {
 		display: none;
 		gap: 6px;
-		flex-wrap: wrap;
-		justify-content: center;
+		flex: 1 1 auto;
+		/* One row only: the card sizes assume a single-line header. */
+		flex-wrap: nowrap;
+		overflow: hidden;
+		justify-content: safe center;
 		min-width: 0;
 	}
 
@@ -674,6 +685,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--ink);
+		transform: translate(-50%, 0) rotate(-2deg);
 		animation: toast 2.4s cubic-bezier(0.3, 1.4, 0.5, 1) both;
 	}
 
@@ -879,7 +891,10 @@
 		.table {
 			--g: 12px;
 			--ow: clamp(12px, calc((100vw - 64px - (var(--opp-n) - 1) * 12px) / var(--opp-n) / 4.9), 36px);
-			--cw: min(calc((100dvh - 330px - var(--ow) * 4.2) / 5.5), calc((100vw - 64px) / 5), 120px);
+			--cw: max(
+				28px,
+				min(calc((100dvh - 330px - var(--ow) * 4.2) / 5.5), calc((100vw - 64px) / 5), 120px)
+			);
 			--pw: calc(var(--cw) * 0.78);
 			--hw: calc(var(--cw) * 0.95);
 			padding: 16px 24px 16px;
@@ -916,6 +931,28 @@
 		.prompt {
 			text-align: left;
 			order: -1;
+		}
+	}
+
+	.rotate {
+		display: none;
+	}
+
+	/* Phones held sideways are too short for three rows of cards. */
+	@media (max-height: 459px) and (orientation: landscape) {
+		.rotate {
+			position: fixed;
+			inset: 0;
+			z-index: 50;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			padding: 24px;
+			text-align: center;
+			background: var(--bg);
+			font-family: var(--display);
+			font-weight: 800;
+			font-size: 20px;
 		}
 	}
 

@@ -24,10 +24,12 @@
 	const max = $derived(Math.max(target, ...view.players.map((p) => p.total)));
 	const n = $derived(view.players.length);
 	const matchOver = $derived(view.phase.phase === 'match_over');
+	let primary = $state<HTMLButtonElement>();
+	$effect(() => primary?.focus());
 </script>
 
 <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="round-title">
-	<div class="burst" aria-hidden="true"></div>
+	<div class="burst" data-motion="still" aria-hidden="true"></div>
 	<div class="panel">
 		<span class="eyebrow">Round {result.round} results</span>
 		<h1 id="round-title">
@@ -81,7 +83,7 @@
 			{/each}
 		</ol>
 
-		<button type="button" class="btn {matchOver ? 'btn-amber' : 'btn-sky'} next" onclick={onnext}>
+		<button bind:this={primary} type="button" class="btn {matchOver ? 'btn-amber' : 'btn-sky'} next" onclick={onnext}>
 			{matchOver ? 'See who won' : `Deal round ${result.round + 1}`}
 		</button>
 	</div>

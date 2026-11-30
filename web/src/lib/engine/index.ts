@@ -7,7 +7,10 @@ let ready: Promise<unknown> | null = null;
 
 /** Loads the WebAssembly module once. Pass bytes when there is no `fetch` (tests). */
 export function loadEngine(wasm?: BufferSource): Promise<unknown> {
-	ready ??= init(wasm ? { module_or_path: wasm } : undefined);
+	ready ??= init(wasm ? { module_or_path: wasm } : undefined).catch((e: unknown) => {
+		ready = null; // let a later call retry, e.g. after the network comes back
+		throw e;
+	});
 	return ready;
 }
 

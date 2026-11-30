@@ -10,6 +10,13 @@
 	}
 
 	let { title, onclose, placement = 'side', children }: Props = $props();
+	let closeButton = $state<HTMLButtonElement>();
+
+	$effect(() => {
+		const opener = document.activeElement as HTMLElement | null;
+		closeButton?.focus();
+		return () => opener?.focus?.();
+	});
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') onclose();
@@ -22,7 +29,7 @@
 <div class="sheet {placement}" role="dialog" aria-modal="true" aria-label={title}>
 	<header>
 		<h2>{title}</h2>
-		<button type="button" class="icon-btn" aria-label="Close" onclick={onclose}>
+		<button bind:this={closeButton} type="button" class="icon-btn" aria-label="Close" onclick={onclose}>
 			<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 				><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
 			>

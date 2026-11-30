@@ -66,13 +66,29 @@ function read<T>(key: string): T | null {
 	}
 }
 
-function write(key: string, value: unknown) {
+/** Returns false when storage is unavailable (private mode, full); the game still works in memory. */
+function write(key: string, value: unknown): boolean {
 	try {
 		if (value === null) localStorage.removeItem(key);
 		else localStorage.setItem(key, JSON.stringify(value));
+		return true;
 	} catch {
-		// Storage can be unavailable (private mode); the game still works, it just won't resume.
+		return false;
 	}
+}
+
+/** Settings from storage may be old, partial or hand-edited; keep only what's usable. */
+function cleanSettings(raw: unknown): Settings {
+	const s = (raw && typeof raw === 'object' ? raw : {}) as Partial<Settings>;
+	const names = Array.isArray(s.names)
+		? s.names.filter((n): n is string => typeof n === 'string').slice(0, 8)
+		: [];
+	return {
+		muted: s.muted === true,
+		names: names.length >= 2 ? names : DEFAULT_SETTINGS.names,
+		shuffleSeats: s.shuffleSeats !== false,
+		rules: { ...DEFAULT_RULES, ...(s.rules && typeof s.rules === 'object' ? s.rules : {}) }
+	};
 }
 
 let nextId = 1;
@@ -106,7 +122,7 @@ export class GameStore {
 
 	async init() {
 		await loadEngine();
-		this.settings = { ...DEFAULT_SETTINGS, ...(read<Settings>(SETTINGS_KEY) ?? {}) };
+		this.settings = cleanSettings(read<unknown>(SETTINGS_KEY));
 		setMuted(this.settings.muted);
 		this.hasSave = read<Saved>(SAVE_KEY) !== null;
 		this.ready = true;
@@ -128,11 +144,11 @@ export class GameStore {
 		const engine = Engine.create(setup);
 		if (isEngineError(engine)) return engine.message;
 		this.saveSettings({ names, rules, shuffleSeats });
+		this.resetTransient();
 		this.engine = engine;
 		this.setup = setup;
 		this.history = [];
 		this.log = [];
-		this.overlay = 'none';
 		this.mode = 'swap';
 		this.view = engine.view();
 		this.syncFocus(true);
@@ -141,25 +157,39 @@ export class GameStore {
 		return null;
 	}
 
+	/** Back to the game in memory, or the saved one after a reload. */
 	resume(): boolean {
-		const saved = read<Saved>(SAVE_KEY);
-		if (!saved) return false;
-		const engine = Engine.load(saved.game);
-		if (isEngineError(engine)) {
-			write(SAVE_KEY, null);
-			this.hasSave = false;
-			return false;
+		if (!this.engine) {
+			const saved = read<Partial<Saved>>(SAVE_KEY);
+			const engine = typeof saved?.game === 'string' ? Engine.load(saved.game) : null;
+			if (!saved?.setup || !engine || isEngineError(engine)) {
+				write(SAVE_KEY, null);
+				this.hasSave = false;
+				return false;
+			}
+			this.engine = engine;
+			this.setup = saved.setup;
+			this.history = Array.isArray(saved.history) ? saved.history : [];
+			this.log = Array.isArray(saved.log) ? saved.log : [];
 		}
-		this.engine = engine;
-		this.setup = saved.setup;
-		this.history = saved.history;
-		this.log = saved.log;
-		this.view = engine.view();
+		this.resetTransient();
+		this.view = this.engine.view();
 		this.syncFocus(true);
 		const phase = this.view.phase.phase;
 		this.overlay = phase === 'match_over' ? 'match' : phase === 'round_over' ? 'round' : 'none';
 		this.screen = 'game';
 		return true;
+	}
+
+	/** Cancels pending timers and visual leftovers so they can't leak into another game or screen. */
+	private resetTransient() {
+		clearTimeout(this.overlayTimer);
+		clearTimeout(this.toastTimer);
+		clearTimeout(this.focusTimer);
+		this.overlay = 'none';
+		this.toast = null;
+		this.clearing = [];
+		this.busy = false;
 	}
 
 	playAgain() {
@@ -168,8 +198,13 @@ export class GameStore {
 	}
 
 	home() {
+		this.resetTransient();
 		this.screen = 'home';
-		this.hasSave = this.view?.phase.phase !== 'match_over' && this.engine !== null;
+		this.hasSave = this.engine !== null && this.view?.phase.phase !== 'match_over';
+		if (!this.hasSave) {
+			this.engine = null;
+			write(SAVE_KEY, null);
+		}
 	}
 
 	name(player: PlayerId): string {
@@ -238,6 +273,7 @@ export class GameStore {
 			this.showResults();
 			return;
 		}
+		clearTimeout(this.overlayTimer);
 		this.overlay = 'none';
 		this.dispatch(0, { type: 'start_next_round' });
 	}
@@ -263,13 +299,24 @@ export class GameStore {
 		}
 		this.view = this.engine.view();
 		this.react(result.events, before);
-		this.syncFocus(false);
+		// A column clear's pop runs about 1.4s; let it finish before the grid changes hands.
+		const cleared = result.events.some((e) => e.type === 'column_cleared');
+		// A fresh deal has nothing to watch land, so hand over straight away.
+		const fresh = before?.phase.phase === 'round_over';
+		this.syncFocus(fresh, cleared ? 1600 : 1100);
 		this.persist();
 	}
 
-	private syncFocus(immediate: boolean) {
+	private syncFocus(immediate: boolean, pause = 1100) {
 		clearTimeout(this.focusTimer);
-		const next = this.view ? focusPlayer(this.view) : null;
+		const view = this.view;
+		const next = view ? focusPlayer(view) : null;
+		const between = view?.phase.phase === 'round_over' || view?.phase.phase === 'match_over';
+		if (!immediate && next === null && between) {
+			// Keep the last player's grid up so the final reveal plays before the recap covers it.
+			this.busy = false;
+			return;
+		}
 		if (immediate || this.focus === null || next === null || next === this.focus) {
 			this.focus = next;
 			this.busy = false;
@@ -279,7 +326,7 @@ export class GameStore {
 		this.focusTimer = setTimeout(() => {
 			this.focus = next;
 			this.busy = false;
-		}, 1100);
+		}, pause);
 	}
 
 	private react(events: GameEvent[], before: GameView | null) {
@@ -413,14 +460,13 @@ export class GameStore {
 
 	private persist() {
 		if (!this.engine || !this.setup) return;
-		const over = this.view?.phase.phase === 'match_over';
-		write(
-			SAVE_KEY,
-			over
-				? null
-				: { game: this.engine.save(), history: this.history, log: this.log, setup: this.setup }
-		);
-		this.hasSave = !over;
+		const stored = write(SAVE_KEY, {
+			game: this.engine.save(),
+			history: this.history,
+			log: this.log,
+			setup: this.setup
+		});
+		this.hasSave = stored && this.view?.phase.phase !== 'match_over';
 	}
 }
 

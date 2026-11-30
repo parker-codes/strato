@@ -15,7 +15,16 @@
 	let sheet = $state<'none' | 'rules' | 'how'>('none');
 	let error = $state<string | null>(null);
 
-	const filled = $derived(names.map((n, i) => n.trim() || `Player ${i + 1}`));
+	/** Blank names get a seat number; repeats get a suffix so the history stays unambiguous. */
+	const filled = $derived.by(() => {
+		const seen = new Map<string, number>();
+		return names.map((n, i) => {
+			const base = n.trim() || `Player ${i + 1}`;
+			const count = (seen.get(base) ?? 0) + 1;
+			seen.set(base, count);
+			return count > 1 ? `${base} ${count}` : base;
+		});
+	});
 
 	function add() {
 		if (names.length < MAX) names = [...names, ''];
@@ -131,11 +140,13 @@
 <style>
 	.home {
 		height: 100dvh;
-		overflow: hidden;
+		overflow-y: auto;
+		scrollbar-width: none;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		/* `safe` keeps the top reachable when a short screen can't fit the form. */
+		justify-content: safe center;
 		gap: 18px;
 		padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
 		background:

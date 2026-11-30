@@ -179,6 +179,12 @@ button:disabled {
 	*::after {
 		animation-duration: 1ms !important;
 		animation-delay: 0ms !important;
+		animation-iteration-count: 1 !important;
 		transition-duration: 1ms !important;
+	}
+
+	/* Elements whose animation ends hidden (toasts) or that only decorate. */
+	[data-motion='still'] {
+		animation: none !important;
 	}
 }

@@ -68,5 +68,5 @@ export function tone(value: number): Tone {
 /** One character for an avatar: the number for default "Player 3" names, else the first letter. */
 export function initial(name: string): string {
 	const numbered = /^Player (\d)$/.exec(name);
-	return numbered ? numbered[1] : (name.trim()[0] ?? '?').toUpperCase();
+	return numbered ? numbered[1] : (Array.from(name.trim())[0] ?? '?').toUpperCase();
 }

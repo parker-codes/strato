@@ -38,7 +38,7 @@
 	<h3>Rounds</h3>
 	<div class="table" style="--cols: {view.players.length}">
 		<span class="head">#</span>
-		{#each view.players as p (p.id)}<span class="head" title={p.name}>{p.name.slice(0, 3)}</span>{/each}
+		{#each view.players as p (p.id)}<span class="head" title={p.name}>{Array.from(p.name).slice(0, 3).join('')}</span>{/each}
 		{#each history as round (round.round)}
 			<span class="muted">{round.round}</span>
 			{#each round.scored as score, i (i)}
