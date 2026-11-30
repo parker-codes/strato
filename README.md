@@ -48,6 +48,6 @@ cd web && pnpm check && pnpm test
 
 ## Deploying
 
-`.github/workflows/deploy.yml` tests everything and publishes `web/build` to GitHub Pages on every push to `main`. In the repository settings, set Pages → Source to "GitHub Actions" once.
+`.github/workflows/deploy.yml` tests everything and publishes `web/build` to GitHub Pages on every push to `main`, served at https://strato.parker-codes.dev (a Cloudflare CNAME to `parker-codes.github.io`, DNS only). In the repository settings, Pages → Source is "GitHub Actions" and the custom domain is set there.
 
 `strato/tests/scripted.rs` holds hand-written games built with `GameBuilder` (stacked grids, draws, and totals). `strato/tests/simulation.rs` has random and greedy bots play about 2,000 seeded matches for 2–8 players, checking card conservation, scoring, and that rejected moves never change the game.

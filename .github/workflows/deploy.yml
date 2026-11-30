@@ -53,9 +53,7 @@ jobs:
       - name: Build site
         run: pnpm build
         working-directory: web
-        env:
-          # Project pages live under /<repo>/.
-          BASE_PATH: /${{ github.event.repository.name }}
+        # Served from the root of strato.parker-codes.dev, so no BASE_PATH.
 
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
