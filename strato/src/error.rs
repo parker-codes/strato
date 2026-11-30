@@ -49,4 +49,10 @@ pub enum SetupError {
     UnknownPlayer { player: PlayerId },
     #[error("Expected {expected} totals, got {got}.")]
     TotalsLength { expected: usize, got: usize },
+    #[error("There is no spot at row {row}, column {col}.")]
+    OutOfBounds { row: usize, col: usize },
+    #[error("The stacked cards leave too few to deal everyone a grid.")]
+    NotEnoughCards,
+    #[error("This saved game is damaged: {detail}.")]
+    CorruptSave { detail: String },
 }

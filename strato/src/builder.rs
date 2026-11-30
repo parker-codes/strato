@@ -22,6 +22,7 @@ pub struct GameBuilder {
     deck_exactly: bool,
     totals: Option<Vec<i32>>,
     start_with: Option<PlayerId>,
+    bad_seat: Option<usize>,
 }
 
 impl GameBuilder {
@@ -39,6 +40,7 @@ impl GameBuilder {
             deck_exactly: false,
             totals: None,
             start_with: None,
+            bad_seat: None,
         }
     }
 
@@ -54,8 +56,9 @@ impl GameBuilder {
 
     /// The player's grid, row by row. Cards start face down unless listed in [`Self::face_up`].
     pub fn grid(mut self, player: usize, grid: Grid) -> Self {
-        if let Some(slot) = self.grids.get_mut(player) {
-            *slot = Some(grid);
+        match self.grids.get_mut(player) {
+            Some(slot) => *slot = Some(grid),
+            None => self.bad_seat = Some(player),
         }
         self
     }
@@ -101,6 +104,11 @@ impl GameBuilder {
     }
 
     pub fn build(self) -> Result<Game, SetupError> {
+        if let Some(player) = self.bad_seat {
+            return Err(SetupError::UnknownPlayer {
+                player: PlayerId(player),
+            });
+        }
         let mut game = Game::empty(self.names, self.rules, self.seed)?;
         let seats = game.players.len();
         let mut pool = self.rules.deck.cards();
@@ -130,12 +138,17 @@ impl GameBuilder {
         for grid in grids {
             match grid {
                 Some(cards) => order.extend(cards),
-                None => order.extend(pool.drain(..SPREAD_SIZE)),
+                None => {
+                    if pool.len() < SPREAD_SIZE {
+                        return Err(SetupError::NotEnoughCards);
+                    }
+                    order.extend(pool.drain(..SPREAD_SIZE));
+                }
             }
         }
         order.push(match discard_top {
             Some(card) => card,
-            None => pool.pop().expect("pool covers the discard"),
+            None => pool.pop().ok_or(SetupError::NotEnoughCards)?,
         });
         let below_top = if self.deck_exactly {
             std::mem::take(&mut pool)
@@ -163,7 +176,7 @@ impl GameBuilder {
                 })?
                 .spread
                 .card_mut(row, col)
-                .expect("face_up spot is inside the grid")
+                .map_err(|_| SetupError::OutOfBounds { row, col })?
                 .reveal();
         }
         if let Some(totals) = self.totals {

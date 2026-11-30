@@ -660,3 +660,31 @@ fn shuffled_seating_is_a_seeded_permutation() {
     let plain = Game::new(names.clone(), Rules::default(), 1).unwrap();
     assert_eq!(plain.view().players.into_iter().map(|p| p.name).collect::<Vec<_>>(), names);
 }
+
+#[test]
+fn builder_reports_bad_arguments_instead_of_panicking() {
+    assert_eq!(
+        two_players().face_up(0, &[(5, 5)]).build().unwrap_err(),
+        SetupError::OutOfBounds { row: 5, col: 5 }
+    );
+    assert_eq!(
+        two_players().grid(4, A_ALMOST_DONE).build().unwrap_err(),
+        SetupError::UnknownPlayer { player: PlayerId(4) }
+    );
+}
+
+#[test]
+fn every_game_the_engine_makes_passes_validation() {
+    let mut game = Game::new_shuffled(vec!["A".into(), "B".into(), "C".into()], Rules::default(), 5).unwrap();
+    for step in 0..400 {
+        game.validate().unwrap_or_else(|e| panic!("step {step}: {e}"));
+        let Some(&(p, a)) = game.legal_actions().first() else { break };
+        play(&mut game, p, a);
+    }
+}
+
+#[test]
+fn partial_rules_fill_in_defaults() {
+    let rules: Rules = serde_json::from_str(r#"{"target_score": 50}"#).unwrap();
+    assert_eq!(rules, Rules { target_score: 50, ..Rules::default() });
+}

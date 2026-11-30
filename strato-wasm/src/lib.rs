@@ -33,6 +33,13 @@ struct NewGame {
     shuffle_seats: bool,
 }
 
+/// Deserializes and sanity-checks a save; kept free of `JsValue` so native tests can call it.
+fn parse_save(saved: &str) -> Result<Game, String> {
+    let game: Game = serde_json::from_str(saved).map_err(|e| e.to_string())?;
+    game.validate().map_err(|e| e.to_string())?;
+    Ok(game)
+}
+
 #[wasm_bindgen]
 pub struct WasmGame {
     inner: Game,
@@ -61,7 +68,7 @@ impl WasmGame {
 
     /// Restores a game from [`WasmGame::save`].
     pub fn load(saved: &str) -> Result<WasmGame, JsValue> {
-        let inner: Game = serde_json::from_str(saved).map_err(|e| error("bad_save", e))?;
+        let inner = parse_save(saved).map_err(|e| error("bad_save", e))?;
         Ok(WasmGame { inner })
     }
 
@@ -111,5 +118,32 @@ mod tests {
             .apply(0, r#"{"type":"flip_to_start","row":0,"col":0}"#)
             .unwrap_or_else(|_| panic!("flip failed"));
         assert!(events.contains("card_flipped"));
+    }
+
+    fn tampered(edit: impl FnOnce(&mut serde_json::Value)) -> bool {
+        let game = WasmGame::new(r#"{"names":["A","B"],"seed":7}"#)
+            .unwrap_or_else(|_| panic!("setup failed"));
+        let mut save: serde_json::Value = serde_json::from_str(&game.save()).unwrap();
+        edit(&mut save);
+        parse_save(&save.to_string()).is_ok()
+    }
+
+    #[test]
+    fn damaged_saves_are_refused_instead_of_panicking_later() {
+        assert!(tampered(|_| {}), "an untouched save must load");
+        assert!(!tampered(|s| s["players"] = serde_json::json!([])));
+        assert!(!tampered(|s| {
+            s["phase"] = serde_json::json!({"phase": "turn", "player": 9, "step": {"step": "awaiting_draw"}})
+        }));
+        assert!(!tampered(|s| {
+            s["finisher"] = serde_json::json!(1);
+            s["final_turns_left"] = serde_json::json!(0);
+        }));
+        assert!(!tampered(|s| s["previous_finisher"] = serde_json::json!(5)));
+        assert!(!tampered(|s| s["rules"]["target_score"] = serde_json::json!(0)));
+        assert!(!tampered(|s| {
+            s["deck"].as_array_mut().unwrap().pop();
+        }));
+        assert!(!tampered(|s| s["players"][0]["total"] = serde_json::json!(i32::MAX)));
     }
 }

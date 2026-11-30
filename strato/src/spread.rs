@@ -119,7 +119,6 @@ impl Spread {
         self.cells.iter().flatten().flatten()
     }
 
-    #[cfg(test)]
     pub(crate) fn card_count(&self) -> usize {
         self.cards().count()
     }

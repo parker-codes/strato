@@ -42,6 +42,7 @@ impl DeckKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Rules {
     pub deck: DeckKind,
     /// Three matching face-up cards in a column are removed to the discard pile.

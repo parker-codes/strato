@@ -190,6 +190,52 @@ impl Game {
         Ok(game)
     }
 
+    /// Checks a deserialized game for impossible state, so a damaged or edited save can't panic later.
+    pub fn validate(&self) -> Result<(), SetupError> {
+        let corrupt = |detail: &str| {
+            Err(SetupError::CorruptSave {
+                detail: detail.to_string(),
+            })
+        };
+        let n = self.players.len();
+        if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&n) {
+            return Err(SetupError::PlayerCount { count: n });
+        }
+        if self.rules.target_score <= 0 {
+            return Err(SetupError::TargetScore);
+        }
+        let seated = |p: PlayerId| p.0 < n;
+        if let Phase::Turn { player, .. } = self.phase {
+            if !seated(player) {
+                return corrupt("the current player isn't seated");
+            }
+        }
+        if let Some(f) = self.finisher {
+            if !seated(f) || self.final_turns_left == 0 || self.final_turns_left >= n {
+                return corrupt("the last round is inconsistent");
+            }
+        }
+        if self.previous_finisher.is_some_and(|p| !seated(p)) || !self.winners.iter().all(|&p| seated(p)) {
+            return corrupt("a player reference is out of range");
+        }
+        // Keeps scoring arithmetic far from overflow.
+        if self.players.iter().any(|p| p.total.abs() > 1_000_000) {
+            return corrupt("a total is out of range");
+        }
+        let held = matches!(
+            self.phase,
+            Phase::Turn {
+                step: TurnStep::Holding { .. },
+                ..
+            }
+        ) as usize;
+        let in_grids: usize = self.players.iter().map(|p| p.spread.card_count()).sum();
+        if self.deck.len() + self.discard.len() + in_grids + held != crate::rules::DECK_SIZE {
+            return corrupt("cards are missing or duplicated");
+        }
+        Ok(())
+    }
+
     /// True when the match was stopped with [`Action::EndMatch`] rather than reaching the target score.
     pub fn ended_early(&self) -> bool {
         self.ended_early
