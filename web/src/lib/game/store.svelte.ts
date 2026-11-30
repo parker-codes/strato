@@ -32,7 +32,7 @@ import {
 	type LobbySeat,
 	type Message
 } from '../net/protocol';
-import { focusPlayer, faceUpCount } from './logic';
+import { dealDuration, focusPlayer, faceUpCount } from './logic';
 import {
 	EMPTY_STATS,
 	cleanStats,
@@ -208,6 +208,16 @@ export class GameStore {
 	busy = $state(false);
 	private focusTimer: ReturnType<typeof setTimeout> | undefined;
 	private botTimer: ReturnType<typeof setTimeout> | undefined;
+	/** Counts fresh deals; the table plays the shuffle-and-deal animation when it changes. */
+	deal = $state(0);
+	/** True while that animation plays; nobody moves until the cards are down. */
+	dealing = $state(false);
+	/** When the current deal began (performance.now()), so a late-mounting table stays in step. */
+	dealAt = 0;
+	private dealTimer: ReturnType<typeof setTimeout> | undefined;
+	/** A full-width announcement such as the last round, shown for a moment. */
+	banner = $state<{ title: string; sub: string } | null>(null);
+	private bannerTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** True when a computer plays this seat. */
 	isBot(player: PlayerId | null | undefined): boolean {
@@ -216,7 +226,7 @@ export class GameStore {
 
 	/** Whether the person holding this device may act on the grid on screen right now. */
 	get canAct(): boolean {
-		if (this.busy || this.pending || this.focus === null) return false;
+		if (this.busy || this.dealing || this.pending || this.focus === null) return false;
 		if (this.online) return this.online.status === 'playing' && this.focus === this.online.me;
 		return !this.isBot(this.focus);
 	}
@@ -312,6 +322,7 @@ export class GameStore {
 		this.mode = 'swap';
 		this.view = engine.view();
 		this.screen = 'game';
+		this.beginDeal();
 		this.syncFocus(true);
 		this.persist();
 		return null;
@@ -352,10 +363,32 @@ export class GameStore {
 		clearTimeout(this.overlayTimer);
 		clearTimeout(this.toastTimer);
 		clearTimeout(this.focusTimer);
+		clearTimeout(this.dealTimer);
+		clearTimeout(this.bannerTimer);
 		this.overlay = 'none';
 		this.toast = null;
+		this.banner = null;
 		this.clearing = [];
 		this.busy = false;
+		this.dealing = false;
+	}
+
+	private beginDeal() {
+		const players = this.view?.players.length ?? 2;
+		clearTimeout(this.dealTimer);
+		this.deal += 1;
+		this.dealAt = performance.now();
+		this.dealing = true;
+		this.dealTimer = setTimeout(() => {
+			this.dealing = false;
+			this.scheduleBot();
+		}, dealDuration(players));
+	}
+
+	private showBanner(title: string, sub: string) {
+		clearTimeout(this.bannerTimer);
+		this.banner = { title, sub };
+		this.bannerTimer = setTimeout(() => (this.banner = null), 2400);
 	}
 
 	/** Today's deal: the same cards for everyone, one round against a Master and an Intermediate bot. */
@@ -572,13 +605,11 @@ export class GameStore {
 		this.broadcastLobby();
 	}
 
-	/** Novice → Intermediate → Master → Novice for a bot seat in the lobby. */
-	cycleOnlineBot(index: number) {
+	/** Changes a bot seat's level in the lobby. */
+	setOnlineBot(index: number, bot: Difficulty) {
 		const online = this.online;
 		const seat = online?.seats[index];
 		if (online?.role !== 'host' || online.status !== 'lobby' || !seat?.bot) return;
-		const levels: Difficulty[] = ['novice', 'intermediate', 'master'];
-		const bot = levels[(levels.indexOf(seat.bot) + 1) % levels.length];
 		online.seats = online.seats.map((s, i) => (i === index ? { ...s, bot } : s));
 		this.broadcastLobby();
 	}
@@ -868,6 +899,9 @@ export class GameStore {
 				this.view = m.view;
 				this.log = m.log;
 				this.history = m.history;
+				if (m.view.phase.phase === 'flip_to_start' && m.view.players.every((p) => faceUpCount(p.grid) === 0)) {
+					this.beginDeal();
+				}
 				this.syncFocus(true);
 				{
 					const phase = m.view.phase.phase;
@@ -1186,7 +1220,7 @@ export class GameStore {
 		const holding = this.view?.phase.phase === 'turn' && this.view.phase.held !== null;
 		this.botTimer = setTimeout(
 			() => {
-				if (this.busy || this.botToMove !== bot || !this.engine) return;
+				if (this.busy || this.dealing || this.botToMove !== bot || !this.engine) return;
 				const seed = this.daily
 					? (dailySeed(this.daily) + this.log.length * 7919) >>> 0
 					: Math.floor(Math.random() * 2 ** 32);
@@ -1212,6 +1246,7 @@ export class GameStore {
 				case 'round_started':
 					this.log = [];
 					this.mode = 'swap';
+					this.beginDeal();
 					// Someone else may have dealt; their recap closes everywhere.
 					clearTimeout(this.overlayTimer);
 					this.overlay = 'none';
@@ -1294,7 +1329,7 @@ export class GameStore {
 				case 'last_round_started':
 					sfx.lastRound();
 					haptics.lastRound();
-					this.showToast(`${this.name(e.finisher)} went out. Last round!`, 'amber');
+					this.showBanner('Last round', `${this.name(e.finisher)} went out`);
 					this.note(`${this.name(e.finisher)} went out. Last round`);
 					break;
 				case 'cards_revealed':

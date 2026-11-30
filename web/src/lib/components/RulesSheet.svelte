@@ -3,13 +3,13 @@
 	import Card from './Card.svelte';
 	import Sheet from './Sheet.svelte';
 
-	/** Without `rules` (a guest in the lobby) house rules are described as options. */
+	/** Without `rules` (a guest in the lobby) game options are described as optional. */
 	let { rules, onclose }: { rules?: Rules; onclose: () => void } = $props();
 
 	const LEGEND = [-2, 0, 3, 7, 12];
 </script>
 
-<Sheet title="Rules" {onclose}>
+<Sheet title="How to play" {onclose}>
 	<div class="rules">
 		<section>
 			<h3>Goal</h3>
@@ -30,7 +30,10 @@
 
 		<section>
 			<h3>Setup</h3>
-			<p>Everyone gets 12 cards face down in a 3 × 4 grid and flips two. Highest two cards start round one; after that, whoever went out starts.</p>
+			<p>
+				Every round, everyone gets 12 cards face down in a 3 × 4 grid and flips two. In round one the highest
+				two-card total starts; after that, whoever went out last round starts.
+			</p>
 		</section>
 
 		<section>
@@ -43,7 +46,7 @@
 
 		{#if rules?.clear_columns ?? true}
 			<section>
-				<h3>Columns{rules ? '' : ' (house rule)'}</h3>
+				<h3>Columns{rules ? '' : ' (optional)'}</h3>
 				<p>Three matching face-up cards in a column are cleared and score nothing.</p>
 			</section>
 		{/if}
@@ -55,7 +58,7 @@
 
 		{#if rules?.finisher_penalty ?? true}
 			<section>
-				<h3>Going-out penalty{rules ? '' : ' (house rule)'}</h3>
+				<h3>Going-out penalty{rules ? '' : ' (optional)'}</h3>
 				<p>Go out without the lowest score (ties count against you) and your round score doubles, if it's above zero.</p>
 			</section>
 		{/if}

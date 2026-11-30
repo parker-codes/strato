@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fly } from 'svelte/transition';
 	import type { GameView, RoundResult } from '../engine/types';
 	import { avatarColor, joinNames, roundLeaders } from '../game/logic';
 	import Grid from './Grid.svelte';
@@ -66,7 +67,7 @@
 
 		<ol class="totals">
 			{#each ordered as p, i (p.id)}
-				<li>
+				<li in:fly|global={{ y: 14, delay: 250 + i * 70, duration: 260 }}>
 					<span class="rank">{i + 1}</span>
 					<span class="nm">{p.name}</span>
 					<span class="bar"

@@ -28,7 +28,7 @@
 	const mine = $derived(clearing.filter((c) => c.player === player.id));
 </script>
 
-<div class="grid" style="--gap: {gap}; --w: {width}">
+<div class="grid" data-player={player.id} style="--gap: {gap}; --w: {width}">
 	{#each player.grid as row, r (r)}
 		{#each row as cell, c (c)}
 			<div

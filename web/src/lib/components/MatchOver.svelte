@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { fly } from 'svelte/transition';
 	import type { GameView } from '../engine/types';
 	import { avatarColor, joinNames, ordinal, standings } from '../game/logic';
 
@@ -93,7 +94,7 @@
 		</p>
 		<ol class="totals">
 			{#each rows as row, i (row.id)}
-				<li class:win={view.winners.includes(row.id)}>
+				<li class:win={view.winners.includes(row.id)} in:fly|global={{ y: 14, delay: 350 + i * 90, duration: 280 }}>
 					<span class="rank">{i + 1}</span>
 					<span class="dot" style="background: {avatarColor(row.id)}"></span>
 					<span class="nm">{row.name}</span>

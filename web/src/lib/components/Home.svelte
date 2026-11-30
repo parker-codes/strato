@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
+	import { flip } from 'svelte/animate';
+	import { slide } from 'svelte/transition';
 	import type { Difficulty, Rules } from '../engine/types';
 	import { cleanCode, isCode } from '../net/protocol';
 	import { game } from '../game/store.svelte';
@@ -7,43 +9,42 @@
 	import RulesSheet from './RulesSheet.svelte';
 	import StatsPanel from './StatsPanel.svelte';
 	import Sheet from './Sheet.svelte';
+	import SeatRow from './SeatRow.svelte';
+	import AddSeat from './AddSeat.svelte';
+	import { avatarColor } from '../game/logic';
 
 	const MIN = 2;
 	const MAX = 8;
 
+	type Seat = { id: number; name: string; bot: Difficulty | null; auto: boolean };
+	let nextId = 0;
 	const initialNames = game.settings.names.length >= MIN ? [...game.settings.names] : ['', ''];
-	let names = $state<string[]>(initialNames);
-	let bots = $state<(Difficulty | null)[]>(initialNames.map((_, i) => game.settings.bots[i] ?? null));
+	// The first seat is usually whoever owns the phone, so start it with their saved name.
+	if (!initialNames[0].trim() && !game.settings.bots[0]) initialNames[0] = game.settings.myName;
+	/** `auto`: we filled in the name for a bot, so turning it back into a person clears it. */
+	let seats = $state<Seat[]>(
+		initialNames.map((name, i) => ({ id: nextId++, name, bot: game.settings.bots[i] ?? null, auto: false }))
+	);
 
 	const KINDS: (Difficulty | null)[] = [null, 'novice', 'intermediate', 'master'];
 	// iOS has no install prompt; people add the app from Safari's Share menu instead.
 	const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
-	const KIND_NAME: Record<Difficulty, string> = {
-		novice: 'Novice bot',
-		intermediate: 'Intermediate bot',
-		master: 'Master bot'
-	};
 	const BOT_NAMES = ['Nova', 'Kai', 'Mira', 'Orbit', 'Comet', 'Juno', 'Vega', 'Luna'];
 
 	function botName(): string {
-		const taken = new Set(names.map((n) => n.trim()));
+		const taken = new Set(seats.map((s) => s.name.trim()));
 		return BOT_NAMES.find((n) => !taken.has(n)) ?? 'Bot';
 	}
 
-	/** Seats whose name we filled in for a bot, so turning them back into a person can clear it. */
-	let autoNamed = $state<boolean[]>(initialNames.map(() => false));
-
-	/** Human → Novice → Intermediate → Master → Human. */
-	function cycle(i: number) {
+	function setKind(seat: Seat, kind: Difficulty | null) {
 		error = null;
-		const next = KINDS[(KINDS.indexOf(bots[i]) + 1) % KINDS.length];
-		bots[i] = next;
-		if (next && !names[i].trim()) {
-			names[i] = botName();
-			autoNamed[i] = true;
-		} else if (!next && autoNamed[i]) {
-			names[i] = '';
-			autoNamed[i] = false;
+		seat.bot = kind;
+		if (kind && !seat.name.trim()) {
+			seat.name = botName();
+			seat.auto = true;
+		} else if (!kind && seat.auto) {
+			seat.name = '';
+			seat.auto = false;
 		}
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
@@ -75,8 +76,8 @@
 	/** Blank names get a seat number; repeats get a suffix so the history stays unambiguous. */
 	const filled = $derived.by(() => {
 		const seen = new Map<string, number>();
-		return names.map((n, i) => {
-			const base = n.trim() || `Player ${i + 1}`;
+		return seats.map((s, i) => {
+			const base = s.name.trim() || `Player ${i + 1}`;
 			const count = (seen.get(base) ?? 0) + 1;
 			seen.set(base, count);
 			return count > 1 ? `${base} ${count}` : base;
@@ -84,37 +85,23 @@
 	});
 
 	function add(bot: Difficulty | null = null) {
-		adding = false;
 		error = null;
-		if (names.length >= MAX) return;
-		names = [...names, bot ? botName() : ''];
-		bots = [...bots, bot];
-		autoNamed = [...autoNamed, bot !== null];
+		if (seats.length >= MAX) return;
+		seats.push({ id: nextId++, name: bot ? botName() : '', bot, auto: bot !== null });
 	}
 
-	function remove(i: number) {
+	function remove(seat: Seat) {
 		error = null;
-		if (names.length <= MIN) return;
-		names = names.filter((_, j) => j !== i);
-		bots = bots.filter((_, j) => j !== i);
-		autoNamed = autoNamed.filter((_, j) => j !== i);
+		if (seats.length <= MIN) return;
+		seats = seats.filter((s) => s !== seat);
 	}
 
-	let adding = $state(false);
-	let addMenu = $state<HTMLDivElement>();
 	let confirmOnline = $state(false);
-
-	async function openAdd() {
-		adding = true;
-		await tick();
-		addMenu?.querySelector('button')?.focus();
-	}
 
 	/** Online play is one person per phone: you host, bots come along, everyone else joins by code. */
 	function goOnline(confirmed = false) {
-		adding = false;
 		error = null;
-		const named = names.filter((n, i) => bots[i] === null && n.trim()).map((n) => n.trim());
+		const named = seats.filter((s) => s.bot === null && s.name.trim()).map((s) => s.name.trim());
 		if (named.length > 1) {
 			error = 'Online games are one person per phone';
 			return;
@@ -125,16 +112,20 @@
 			return;
 		}
 		confirmOnline = false;
-		const seatBots = names.flatMap((_, i) => {
-			const bot = bots[i];
-			return bot ? [{ name: filled[i], bot }] : [];
-		});
+		const seatBots = seats.flatMap((s, i) => (s.bot ? [{ name: filled[i], bot: s.bot }] : []));
 		game.saveSettings({ rules: { ...rules }, shuffleSeats: shuffle });
 		game.hostOnline(named[0] || game.settings.myName || '', seatBots);
 	}
 
 	function deal() {
-		error = game.start(filled, bots, rules, shuffle);
+		const first = seats.find((s) => s.bot === null)?.name.trim();
+		if (first) game.saveSettings({ myName: first });
+		error = game.start(
+			filled,
+			seats.map((s) => s.bot),
+			rules,
+			shuffle
+		);
 	}
 </script>
 
@@ -174,80 +165,31 @@
 	>
 		<div class="row-head">
 			<h2>Players</h2>
-			<span class="count">{names.length}/{MAX}</span>
+			<span class="count">{seats.length}/{MAX}</span>
 		</div>
 		<div class="players">
-			{#each names as _, i (i)}
-				<div class="player">
-					<label class="visually-hidden" for="p{i}">Player {i + 1} name</label>
-					<input
-						id="p{i}"
-						type="text"
-						maxlength="14"
-						autocomplete="off"
+			{#each seats as seat, i (seat.id)}
+				<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
+					<SeatRow
+						color={avatarColor(i)}
+						bot={seat.bot}
+						bind:name={seat.name}
+						editable
 						placeholder="Player {i + 1}"
-						class:bot={bots[i] !== null}
-						oninput={() => (autoNamed[i] = false)}
-						bind:value={names[i]}
+						label="Player {i + 1}"
+						kinds={KINDS}
+						onkind={(k) => setKind(seat, k)}
+						oninput={() => (seat.auto = false)}
+						onremove={seats.length > MIN ? () => remove(seat) : undefined}
 					/>
-					<button
-						type="button"
-						class="kind"
-						class:is-bot={bots[i] !== null}
-						style:right={names.length > MIN ? null : '4px'}
-						aria-label="Player {i + 1} is {bots[i] ? `a ${KIND_NAME[bots[i]]}` : 'a person'}. Change"
-						title={bots[i] ? KIND_NAME[bots[i]] : 'Person'}
-						onclick={() => cycle(i)}
-					>
-						{#if bots[i]}
-							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
-								><rect x="2.5" y="5" width="11" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><path
-									d="M8 2v3"
-									stroke="currentColor"
-									stroke-width="1.6"
-									stroke-linecap="round"
-								/><circle cx="6" cy="9" r="1.1" fill="currentColor" /><circle cx="10" cy="9" r="1.1" fill="currentColor" /></svg
-							>
-							<span class="level">{bots[i][0].toUpperCase()}</span>
-						{:else}
-							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
-								><circle cx="8" cy="5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6" /><path
-									d="M2.8 14c.6-2.8 2.7-4.3 5.2-4.3s4.6 1.5 5.2 4.3"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="1.6"
-									stroke-linecap="round"
-								/></svg
-							>
-						{/if}
-					</button>
-					{#if names.length > MIN}
-						<button type="button" class="remove" aria-label="Remove player {i + 1}" onclick={() => remove(i)}>
-							<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
-								><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
-							>
-						</button>
-					{/if}
 				</div>
 			{/each}
-			{#if names.length < MAX}
-				<div class="add-slot">
-					<button
-						type="button"
-						class="add"
-						aria-expanded={adding}
-						onclick={() => (adding ? (adding = false) : openAdd())}>Add player</button
-					>
-					{#if adding}
-						<div class="add-menu" role="group" aria-label="Add a player" bind:this={addMenu}>
-							<button type="button" onclick={() => add()}>This phone</button>
-							<button type="button" onclick={() => goOnline()}>Online</button>
-							<button type="button" onclick={() => add('intermediate')}>Bot</button>
-						</div>
-					{/if}
-				</div>
-			{/if}
 		</div>
+		{#if seats.length < MAX}
+			<div transition:slide={{ duration: 160 }}>
+				<AddSeat onperson={() => add()} ononline={() => goOnline()} onbot={(level) => add(level)} />
+			</div>
+		{/if}
 
 		<label class="toggle">
 			<input type="checkbox" bind:checked={shuffle} />
@@ -256,8 +198,8 @@
 		</label>
 
 		<div class="links">
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'house')}>House rules</button>
-			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>Rules</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'house')}>Game options</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>How to play</button>
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
 			{#if game.canInstall}
 				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install</button>
@@ -266,7 +208,7 @@
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-		<button type="submit" class="btn btn-amber deal">Deal cards</button>
+		<button type="submit" class="btn btn-amber deal">Start game</button>
 		<div class="modes">
 			<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
 				<span>Daily deal</span>
@@ -291,15 +233,6 @@
 	</form>
 </main>
 
-<svelte:window
-	onkeydown={(e) => {
-		if (e.key === 'Escape' && adding) adding = false;
-	}}
-	onpointerdown={(e) => {
-		if (adding && !(e.target as Element).closest('.add-slot')) adding = false;
-	}}
-/>
-
 {#if confirmOnline}
 	<Sheet title="Play online?" placement="center" onclose={() => (confirmOnline = false)}>
 		<p class="confirm">This ends your saved game.</p>
@@ -311,7 +244,7 @@
 {/if}
 
 {#if sheet === 'house'}
-	<Sheet title="House rules" onclose={() => (sheet = 'none')}>
+	<Sheet title="Game options" onclose={() => (sheet = 'none')}>
 		<div class="house">
 			<label class="field">
 				<span>Play to</span>
@@ -426,6 +359,7 @@
 	}
 
 	.setup {
+		min-height: 0;
 		width: min(100%, 420px);
 		display: flex;
 		flex-direction: column;
@@ -445,20 +379,25 @@
 		font-size: 20px;
 	}
 
-
 	.count {
 		font-size: 13px;
 		color: var(--muted);
 	}
 
-	.players {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 8px;
+	/* The seat list gives up height first, scrolling inside itself, so the page never scrolls. */
+	.home > :not(.setup),
+	.setup > :not(.players) {
+		flex-shrink: 0;
 	}
 
-	.player {
-		position: relative;
+	.players {
+		flex: 0 1 auto;
+		min-height: 104px;
+		overflow-y: auto;
+		scrollbar-width: none;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
 	}
 
 	input[type='text'] {
@@ -467,98 +406,12 @@
 		border-radius: 12px;
 		border: 1px solid var(--line-2);
 		background: var(--surface);
-		padding: 0 78px 0 12px;
+		padding: 0 12px;
 		font-size: 16px;
-	}
-
-	input.bot {
-		border-color: var(--violet);
-	}
-
-	.kind {
-		position: absolute;
-		right: 38px;
-		top: 4px;
-		height: 36px;
-		min-width: 36px;
-		padding: 0 6px;
-		border-radius: 9px;
-		border: 0;
-		background: var(--line);
-		color: var(--soft);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 2px;
-	}
-
-	.kind.is-bot {
-		background: var(--violet);
-		color: var(--ink);
-	}
-
-	.level {
-		font-family: var(--display);
-		font-weight: 800;
-		font-size: 12px;
 	}
 
 	input[type='text']::placeholder {
 		color: var(--muted);
-	}
-
-	.remove {
-		position: absolute;
-		right: 2px;
-		top: 2px;
-		width: 40px;
-		height: 40px;
-		border: 0;
-		background: none;
-		color: var(--muted);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.add {
-		height: 44px;
-		border-radius: 12px;
-		border: 1px dashed #3b5285;
-		background: transparent;
-		color: var(--soft);
-		font-size: 14px;
-	}
-
-	.add-slot {
-		position: relative;
-		display: grid;
-	}
-
-	/* Floats over what's below so opening it never makes the page taller. */
-	.add-menu {
-		position: absolute;
-		z-index: 5;
-		top: calc(100% + 6px);
-		right: 0;
-		width: min(300px, calc(100vw - 32px));
-		padding: 6px;
-		border-radius: 16px;
-		background: var(--surface-2);
-		border: 1px solid var(--line-2);
-		box-shadow: 0 16px 32px rgba(0, 0, 0, 0.45);
-		display: grid;
-		grid-template-columns: repeat(3, 1fr);
-		gap: 6px;
-		transform-origin: top right;
-		animation: pop 140ms ease both;
-	}
-
-	/* In the left column the menu opens rightwards. */
-	.players > .add-slot:nth-child(odd) .add-menu {
-		right: auto;
-		left: 0;
-		transform-origin: top left;
 	}
 
 	.confirm {
@@ -570,23 +423,6 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 8px;
-	}
-
-	.add-menu button {
-		height: 44px;
-		border-radius: 12px;
-		border: 1px solid var(--line-2);
-		background: var(--surface);
-		color: var(--text);
-		font-size: 14px;
-		font-weight: 600;
-	}
-
-	@keyframes pop {
-		from {
-			opacity: 0;
-			transform: scale(0.96);
-		}
 	}
 
 	.toggle {
@@ -761,15 +597,6 @@
 
 		.setup {
 			gap: 9px;
-		}
-
-		.players {
-			gap: 6px;
-		}
-
-		input[type='text'],
-		.add {
-			height: 40px;
 		}
 
 		h1 {

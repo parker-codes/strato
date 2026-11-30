@@ -1,22 +1,26 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
+	import { slide } from 'svelte/transition';
 	import { renderSVG } from 'uqr';
 	import type { Difficulty } from '../engine/types';
 	import { avatarColor } from '../game/logic';
-	import PlayerIcon from './PlayerIcon.svelte';
 	import { game } from '../game/store.svelte';
 	import { inviteLink } from '../net/protocol';
+	import AddSeat from './AddSeat.svelte';
 	import RulesSheet from './RulesSheet.svelte';
+	import SeatRow from './SeatRow.svelte';
 
 	const online = $derived(game.online!);
 	const host = $derived(online.role === 'host');
 	const link = $derived(inviteLink(online.code));
 	const qr = $derived(renderSVG(link, { border: 1, whiteColor: '#EAF0FA', blackColor: '#0B1426' }));
-	const LEVEL_NAME: Record<Difficulty, string> = { novice: 'Novice', intermediate: 'Intermediate', master: 'Master' };
+	const LEVELS: Difficulty[] = ['novice', 'intermediate', 'master'];
 
 	let copied = $state(false);
 	let error = $state<string | null>(null);
 	let slow = $state(false);
 	let showRules = $state(false);
+	let showQr = $state(false);
 
 	$effect(() => {
 		// If the host isn't found quickly, say what usually fixes it.
@@ -48,100 +52,117 @@
 		}
 	}
 
+	function tag(seat: (typeof online.seats)[number]): string | undefined {
+		if (seat.host) return 'host';
+		if (seat.bot) return undefined;
+		return seat.online ? 'here' : 'away';
+	}
 </script>
 
 <main class="lobby">
-	<header>
-		<div class="mark logo" aria-hidden="true"></div>
-		<h1>{host ? 'Lobby' : online.status === 'connecting' ? 'Joining…' : `${online.hostName}'s game`}</h1>
-	</header>
+	<div class="lockup">
+		<div class="mark big" aria-hidden="true"></div>
+		<h1>STRATO</h1>
+	</div>
+
+	<section class="room">
+		{#if host}
+			<button type="button" class="qr" aria-label="Show QR code" onclick={() => (showQr = true)}>
+				{@html qr}
+			</button>
+		{/if}
+		<div class="room-info">
+			<span class="label">{host ? 'Your room' : online.status === 'connecting' ? 'Joining' : `${online.hostName}'s room`}</span>
+			<span class="code">{online.code}</span>
+		</div>
+		{#if host}
+			<div class="room-actions">
+				<button type="button" class="btn btn-sky small" onclick={share}>Invite</button>
+				<button type="button" class="btn-ghost small icon" aria-label={copied ? 'Link copied' : 'Copy link'} onclick={copy}>
+					{#if copied}
+						<svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"
+							><path d="m3 8.5 3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+						>
+					{:else}
+						<svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"
+							><rect x="5.5" y="5.5" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.7" /><path
+								d="M10.5 3.5v-.2a1.8 1.8 0 0 0-1.8-1.8H4.3a1.8 1.8 0 0 0-1.8 1.8v4.4a1.8 1.8 0 0 0 1.8 1.8h.2"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.7"
+							/></svg
+						>
+					{/if}
+				</button>
+			</div>
+		{/if}
+	</section>
 
 	{#if online.status === 'connecting'}
-		<section class="card center">
-			<span class="label">Room</span>
-			<span class="code">{online.code}</span>
-			<p class="muted">Connecting…</p>
-			{#if slow}
-				<p class="hint">Can't find this room. Check the code with the host.</p>
-			{/if}
-		</section>
+		<p class="note">{slow ? "Can't find this room. Check the code with the host." : 'Connecting…'}</p>
 	{:else}
-		{#if host}
-			<section class="card invite">
-				<div class="qr" aria-label="QR code for the invite link" role="img">{@html qr}</div>
-				<div class="code-box">
-					<span class="label">Room</span>
-					<span class="code">{online.code}</span>
-					<div class="row">
-						<button type="button" class="btn btn-sky small" onclick={share}>Invite</button>
-						<button type="button" class="btn-ghost" onclick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
-					</div>
-				</div>
-			</section>
-			<p class="note">You're hosting. Keep Strato open until the game ends.</p>
-		{/if}
-
-		<section class="card players">
+		<div class="setup">
 			<div class="row-head">
 				<h2>Players</h2>
-				<span class="muted">{online.seats.length}/8</span>
+				<span class="count">{online.seats.length}/8</span>
 			</div>
-			<ul class="seats">
-				{#each online.seats as seat, i (seat.name)}
-					<li>
-						<span class="avatar" style="background: {avatarColor(i)}"><PlayerIcon bot={seat.bot !== null} /></span>
-						<span class="name">{seat.name}</span>
-						{#if seat.host}
-							<span class="tag">host</span>
-						{:else if seat.bot}
-							{#if host}
-								<button type="button" class="tag bot" onclick={() => game.cycleOnlineBot(i)} aria-label="{seat.name} is a {LEVEL_NAME[seat.bot]} bot. Change level">
-									{LEVEL_NAME[seat.bot]} bot
-								</button>
-							{:else}
-								<span class="tag bot">{LEVEL_NAME[seat.bot]} bot</span>
-							{/if}
-						{:else}
-							<span class="tag" class:off={!seat.online}>{seat.online ? 'here' : 'away'}</span>
-						{/if}
-						{#if host && !seat.host}
-							<button type="button" class="remove" aria-label="Remove {seat.name}" onclick={() => game.removeOnlineSeat(i)}>
-								<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
-									><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
-								>
-							</button>
-						{/if}
-					</li>
+			<div class="players">
+				{#each online.seats as seat, i (seat.key ?? seat.name)}
+					<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
+						<SeatRow
+							color={avatarColor(i)}
+							bot={seat.bot}
+							name={seat.name}
+							label={seat.name}
+							tag={tag(seat)}
+							tagOff={!seat.online}
+							kinds={host && seat.bot ? LEVELS : undefined}
+							onkind={(k) => k && game.setOnlineBot(i, k)}
+							onremove={host && !seat.host ? () => game.removeOnlineSeat(i) : undefined}
+						/>
+					</div>
 				{/each}
-			</ul>
+			</div>
 			{#if host && online.seats.length < 8}
-				<button type="button" class="add" onclick={() => game.addOnlineBot('intermediate')}>Add bot</button>
+				<div transition:slide={{ duration: 160 }}>
+					<AddSeat ononline={share} onlineLabel="Invite" onbot={(level) => game.addOnlineBot(level)} />
+				</div>
 			{/if}
-		</section>
 
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+			{#if host}
+				<p class="note">You're hosting. Keep Strato open until the game ends.</p>
+			{/if}
 
-		{#if host}
-			<button
-				type="button"
-				class="btn btn-amber start"
-				disabled={online.seats.length < 2}
-				onclick={() => (error = game.startOnline())}
-			>
-				{online.seats.length < 2 ? 'Waiting for players' : 'Start game'}
-			</button>
-		{:else}
-			<p class="note center-text">Waiting for {online.hostName}…</p>
-		{/if}
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+			{#if host}
+				<button
+					type="button"
+					class="btn btn-amber start"
+					disabled={online.seats.length < 2}
+					onclick={() => (error = game.startOnline())}
+				>
+					{online.seats.length < 2 ? 'Waiting for players' : 'Start game'}
+				</button>
+			{:else}
+				<p class="note">Waiting for {online.hostName}…</p>
+			{/if}
+		</div>
 	{/if}
 
-	<div class="foot">
-		<button type="button" class="btn-ghost" onclick={() => (showRules = true)}>Rules</button>
+	<div class="links">
+		<button type="button" class="btn-ghost" onclick={() => (showRules = true)}>How to play</button>
 		<button type="button" class="btn-ghost" onclick={() => game.leaveOnline(true)}>
 			{host ? 'Cancel' : 'Leave'}
 		</button>
 	</div>
 </main>
+
+{#if showQr && host}
+	<button type="button" class="qr-big" aria-label="Hide QR code" onclick={() => (showQr = false)}>
+		{@html qr}
+	</button>
+{/if}
 
 {#if showRules}
 	<RulesSheet rules={host ? game.settings.rules : undefined} onclose={() => (showRules = false)} />
@@ -163,125 +184,121 @@
 			var(--bg);
 	}
 
-	header {
-		display: flex;
-		align-items: center;
-		gap: 12px;
+	/* The seat list gives up height first, scrolling inside itself, so the page never scrolls. */
+	.lobby > :not(.setup),
+	.setup > :not(.players) {
+		flex-shrink: 0;
 	}
 
-	.logo {
-		width: 36px;
-		height: 36px;
-		border-radius: 10px;
+	.lockup {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+	}
+
+	.big {
+		width: clamp(44px, 12vw, 64px);
+		aspect-ratio: 1;
+		border-radius: 16px;
+		box-shadow: 0 5px 0 #060d1c;
 	}
 
 	h1 {
 		margin: 0;
 		font-family: var(--display);
 		font-weight: 800;
-		font-size: 26px;
+		font-size: clamp(40px, 12vw, 64px);
+		letter-spacing: 0.06em;
 	}
 
 	h2 {
 		margin: 0;
 		font-family: var(--display);
 		font-weight: 800;
-		font-size: 18px;
+		font-size: 20px;
 	}
 
-	.card {
-		flex-shrink: 0;
+	.room,
+	.setup,
+	.links {
 		width: min(100%, 420px);
-		padding: 16px;
+	}
+
+	.room {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 8px;
 		border-radius: 18px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.card.center {
-		align-items: center;
-		text-align: center;
-	}
-
-	.invite {
-		flex-direction: row;
-		align-items: center;
-		gap: 16px;
 	}
 
 	.qr {
-		width: 132px;
-		height: 132px;
+		width: 56px;
+		height: 56px;
 		flex-shrink: 0;
-		border-radius: 12px;
+		padding: 0;
+		border: 0;
+		border-radius: 10px;
 		overflow: hidden;
-		background: var(--text);
+		background: var(--surface-2);
 	}
 
-	.qr :global(svg) {
+	.qr :global(svg),
+	.qr-big :global(svg) {
 		width: 100%;
 		height: 100%;
 		display: block;
 	}
 
-	.code-box {
+	.room-info {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
-		min-width: 0;
 	}
 
 	.label {
 		font-size: 12px;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
 		color: var(--muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.code {
 		font-family: var(--display);
 		font-weight: 800;
-		font-size: 40px;
+		font-size: 26px;
 		letter-spacing: 0.12em;
-		line-height: 1;
+		line-height: 1.1;
 	}
 
-	.row {
+	.room-actions {
 		display: flex;
-		gap: 8px;
-		flex-wrap: wrap;
+		gap: 6px;
 	}
 
-	.btn.small {
-		height: 44px;
-		font-size: 14px;
-		padding: 0 14px;
-	}
-
-	.note {
-		width: min(100%, 420px);
-		margin: 0;
-		font-size: 14px;
-		color: var(--soft);
-	}
-
-	.center-text {
-		text-align: center;
-	}
-
-	.muted {
-		margin: 0;
+	.small {
+		height: 40px;
+		padding: 0 12px;
 		font-size: 13px;
-		color: var(--muted);
 	}
 
-	.hint {
-		margin: 0;
-		font-size: 13px;
-		color: var(--amber);
+	.icon {
+		width: 40px;
+		padding: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.setup {
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
 	}
 
 	.row-head {
@@ -290,136 +307,87 @@
 		justify-content: space-between;
 	}
 
-	.seats {
-		min-height: 0;
+	.count {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.players {
+		flex: 0 1 auto;
+		min-height: 104px;
 		overflow-y: auto;
 		scrollbar-width: none;
-		list-style: none;
-		margin: 0;
-		padding: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 	}
 
-	.seats li {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 44px;
-	}
-
-	.avatar {
-		width: 32px;
-		height: 32px;
-		border-radius: 16px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		font-family: var(--display);
-		font-weight: 800;
-		color: var(--ink);
-		flex-shrink: 0;
-	}
-
-	.name {
-		flex: 1;
-		font-weight: 600;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.tag {
-		font-size: 12px;
-		font-weight: 700;
-		color: var(--green);
-		border: 0;
-		background: none;
-		padding: 4px 0;
-	}
-
-	.tag.off {
-		color: var(--coral);
-	}
-
-	.tag.bot {
-		color: var(--violet);
-	}
-
-	button.tag {
-		min-height: 36px;
-		padding: 0 10px;
-		border-radius: 999px;
-		border: 1px solid var(--violet);
-	}
-
-	.remove {
-		width: 40px;
-		height: 40px;
-		border: 0;
-		background: none;
+	.note {
+		margin: 0;
+		font-size: 13px;
 		color: var(--muted);
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.add {
-		height: 44px;
-		border-radius: 12px;
-		border: 1px dashed #3b5285;
-		background: transparent;
-		color: var(--soft);
-		font-size: 14px;
+		text-align: center;
 	}
 
 	.start {
-		width: min(100%, 420px);
 		height: 58px;
 		font-size: 18px;
-	}
-
-	.start:disabled {
-		opacity: 0.5;
-	}
-
-	.foot {
-		width: min(100%, 420px);
-		display: flex;
-		justify-content: space-between;
 	}
 
 	.error {
 		margin: 0;
 		color: var(--coral);
 		font-size: 14px;
+		text-align: center;
 	}
 
-	/* A full table of seats scrolls inside its card so the page itself never does. */
-	.players {
-		min-height: 0;
-		flex-shrink: 1;
+	.links {
+		display: flex;
+		gap: 8px;
 	}
 
-	@media (max-height: 700px) {
+	.links .btn-ghost {
+		flex: 1;
+		font-size: 13px;
+	}
+
+	.qr-big {
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+		margin: auto;
+		width: min(80vw, 320px);
+		height: min(80vw, 320px);
+		padding: 0;
+		border: 0;
+		border-radius: 20px;
+		overflow: hidden;
+		box-shadow: 0 0 0 100vmax rgba(5, 10, 22, 0.7);
+		animation: grow 160ms ease both;
+	}
+
+	@keyframes grow {
+		from {
+			transform: scale(0.6);
+			opacity: 0;
+		}
+	}
+
+	@media (max-height: 680px) {
 		.lobby {
 			gap: 10px;
-			justify-content: flex-start;
 		}
 
-		.card {
-			padding: 12px;
-			gap: 8px;
+		.setup {
+			gap: 9px;
 		}
 
-		.qr {
-			width: 100px;
-			height: 100px;
+		h1 {
+			font-size: 40px;
 		}
 
-		.seats li {
-			min-height: 38px;
+		.big {
+			width: 40px;
 		}
 	}
 </style>

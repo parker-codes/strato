@@ -110,6 +110,19 @@ function isKey(k: unknown): k is JsonWebKey {
 }
 
 const TYPES = new Set(['hello', 'act', 'host', 'lobby', 'sync', 'update', 'nope', 'closed']);
+const MAX_SEATS = 8;
+
+/** At most 8 seats, each with a unique key, so keyed lists can't be broken by a bad host. */
+function okSeats(seats: unknown): boolean {
+	if (!Array.isArray(seats) || seats.length > MAX_SEATS) return false;
+	const ids = seats.map((s) => (s && typeof s === 'object' ? ((s as LobbySeat).key ?? (s as LobbySeat).name) : null));
+	return ids.every((id) => typeof id === 'string') && new Set(ids).size === ids.length;
+}
+
+function okPlayers(players: unknown): boolean {
+	if (!Array.isArray(players) || players.length > MAX_SEATS) return false;
+	return players.every((p, i) => p && typeof p === 'object' && (p as { id?: unknown }).id === i);
+}
 
 /** Peers can send anything; only well-formed messages get through to the game. */
 export function isMessage(m: unknown): m is Message {
@@ -131,17 +144,17 @@ export function isMessage(m: unknown): m is Message {
 				typeof x.challenge === 'string'
 			);
 		case 'lobby':
-			return typeof x.epoch === 'number' && Array.isArray(x.seats);
+			return typeof x.epoch === 'number' && okSeats(x.seats);
 		case 'sync':
 		case 'update': {
 			const view = x.view as { players?: unknown } | undefined;
 			return (
 				typeof x.epoch === 'number' &&
-				Array.isArray(x.seats) &&
+				okSeats(x.seats) &&
 				Array.isArray(x.connected) &&
 				typeof x.backup === 'string' &&
 				!!view &&
-				Array.isArray(view.players) &&
+				okPlayers(view.players) &&
 				(x.t === 'update' ? Array.isArray(x.events) : Array.isArray(x.log) && Array.isArray(x.history))
 			);
 		}

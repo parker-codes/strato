@@ -79,4 +79,16 @@ describe('message validation', () => {
 			isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] })
 		).toBe(true);
 	});
+
+	it('rejects seat lists and player lists a keyed list could choke on', () => {
+		const seat = (name: string, key?: string) => ({ name, bot: null, online: true, key });
+		expect(isMessage({ t: 'lobby', epoch: 0, seats: [seat('Jess', 'k1'), seat('Kai', 'k2')] })).toBe(true);
+		expect(isMessage({ t: 'lobby', epoch: 0, seats: [seat('Jess', 'k1'), seat('Kai', 'k1')] })).toBe(false);
+		expect(isMessage({ t: 'lobby', epoch: 0, seats: [seat('Jess'), seat('Jess')] })).toBe(false);
+		expect(isMessage({ t: 'lobby', epoch: 0, seats: Array.from({ length: 9 }, (_, i) => seat(`P${i}`)) })).toBe(false);
+		const update = (players: unknown[]) => ({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players }, events: [] });
+		expect(isMessage(update([{ id: 0 }, { id: 1 }]))).toBe(true);
+		expect(isMessage(update([{ id: 0 }, { id: 0 }]))).toBe(false);
+		expect(isMessage(update([{ id: '0"] *' }]))).toBe(false);
+	});
 });

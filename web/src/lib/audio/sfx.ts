@@ -36,6 +36,31 @@ function blip(f0: number, f1: number, dur: number, type: OscillatorType, delay =
 	o.stop(t + dur + 0.02);
 }
 
+/** A short filtered noise burst: paper on paper. */
+function rustle(delay: number, dur: number, freq: number, vol: number) {
+	const ac = audio();
+	if (!ac) return;
+	const t = ac.currentTime + delay;
+	const buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * dur), ac.sampleRate);
+	const data = buffer.getChannelData(0);
+	for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+	const src = ac.createBufferSource();
+	src.buffer = buffer;
+	const bp = ac.createBiquadFilter();
+	bp.type = 'bandpass';
+	bp.frequency.value = freq;
+	bp.Q.value = 0.9;
+	const g = ac.createGain();
+	g.gain.setValueAtTime(0.0001, t);
+	g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+	g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+	src.connect(bp);
+	bp.connect(g);
+	g.connect(ac.destination);
+	src.start(t);
+	src.stop(t + dur + 0.02);
+}
+
 function brass(f: number, delay: number, dur: number, vol: number) {
 	const ac = audio();
 	if (!ac) return;
@@ -85,8 +110,20 @@ export const sfx = {
 	turn() {
 		blip(660, 660, 0.15, 'sine', 0, 0.04);
 	},
+	/** Two rising horn notes under the last-round banner. */
 	lastRound() {
-		blip(110, 165, 0.6, 'triangle', 0, 0.12);
+		brass(392, 0, 0.28, 0.05);
+		brass(523, 0.22, 0.7, 0.055);
+		blip(110, 165, 0.6, 'triangle', 0.22, 0.08);
+	},
+	/** A riffle: a run of quick paper flicks that speeds up. */
+	shuffle() {
+		for (let i = 0; i < 14; i++) rustle(i * 0.045 - i * i * 0.0008, 0.05, 2600 + (i % 3) * 500, 0.11);
+		rustle(0.62, 0.12, 1400, 0.14);
+	},
+	/** One card sliding off the deck. */
+	deal(delay = 0) {
+		rustle(delay, 0.06, 3200, 0.05);
 	},
 	roundWin() {
 		[523, 659].forEach((f, i) => brass(f, i * 0.12, 0.3, 0.06));

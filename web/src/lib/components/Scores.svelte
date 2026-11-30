@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
+	import { slide } from 'svelte/transition';
 	import type { GameView, RoundResult } from '../engine/types';
 	import { avatarColor, standings } from '../game/logic';
 
@@ -18,7 +20,7 @@
 
 <ol class="standings">
 	{#each rows as row (row.id)}
-		<li>
+		<li animate:flip={{ duration: 250 }}>
 			<span class="dot" style="background: {avatarColor(row.id)}"></span>
 			<span class="name">{row.name}</span>
 			<span class="bar"
@@ -51,7 +53,7 @@
 {#if log.length}
 	<h3>This round</h3>
 	<ol class="log" reversed>
-		{#each [...log].reverse() as line, i (i)}<li>{line}</li>{/each}
+		{#each [...log].reverse() as line, i (log.length - i)}<li in:slide={{ duration: 180 }}>{line}</li>{/each}
 	</ol>
 {/if}
 
