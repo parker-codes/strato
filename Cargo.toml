@@ -1,6 +1,7 @@
 [workspace]
-members = [
-    "strato",
-    "server",
-    "client",
-]
+resolver = "2"
+members = ["strato", "strato-wasm"]
+
+# The bot simulations play thousands of matches; unoptimized they take several times longer.
+[profile.test]
+opt-level = 1

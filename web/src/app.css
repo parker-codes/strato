@@ -1,0 +1,190 @@
+:root {
+	--bg: #0b1426;
+	--surface: #13203a;
+	--surface-2: #0f1a31;
+	--line: #1e2e4d;
+	--line-2: #2a3f6e;
+	--text: #eaf0fa;
+	--muted: #93a3bf;
+	--soft: #b8c4da;
+	--amber: #fbbf24;
+	--amber-d: #b7860f;
+	--sky: #38bdf8;
+	--sky-d: #1c82ae;
+	--coral: #f87160;
+	--coral-d: #b9443a;
+	--green: #4ade80;
+	--indigo: #4f46e5;
+	--violet: #7c83f7;
+	--ink: #0b1426;
+	--display: 'Bricolage Grotesque', system-ui, sans-serif;
+	--body: Inter, system-ui, sans-serif;
+	--stratosphere: radial-gradient(circle at 24% 20%, #eaf0fa 0 1px, transparent 1.5px),
+		radial-gradient(circle at 72% 30%, #eaf0fa 0 1px, transparent 1.5px),
+		radial-gradient(circle at 46% 12%, rgba(234, 240, 250, 0.6) 0 0.8px, transparent 1.3px),
+		radial-gradient(
+			ellipse 170% 80% at 50% 125%,
+			#1d3b8a 0 52%,
+			#7dd3fc 52% 54.5%,
+			rgba(56, 189, 248, 0.55) 54.5% 60%,
+			rgba(99, 102, 241, 0.4) 60% 68%,
+			rgba(99, 102, 241, 0.15) 68% 76%,
+			transparent 76%
+		);
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--body);
+	overflow: hidden;
+	-webkit-tap-highlight-color: transparent;
+	overscroll-behavior: none;
+}
+
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+button:disabled {
+	cursor: default;
+}
+
+:focus-visible {
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* Chunky arcade buttons */
+.btn {
+	height: 52px;
+	padding: 0 18px;
+	border-radius: 14px;
+	border: 0;
+	font-family: var(--display);
+	font-weight: 800;
+	font-size: 16px;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	transition:
+		transform 80ms ease,
+		box-shadow 80ms ease;
+}
+
+.btn:active:not(:disabled) {
+	transform: translateY(3px);
+}
+
+.btn-amber {
+	background: var(--amber);
+	color: var(--ink);
+	box-shadow: 0 5px 0 var(--amber-d);
+}
+
+.btn-amber:active:not(:disabled) {
+	box-shadow: 0 2px 0 var(--amber-d);
+}
+
+.btn-sky {
+	background: var(--sky);
+	color: var(--ink);
+	box-shadow: 0 5px 0 var(--sky-d);
+}
+
+.btn-sky:active:not(:disabled) {
+	box-shadow: 0 2px 0 var(--sky-d);
+}
+
+.btn-navy {
+	background: var(--line-2);
+	color: var(--text);
+	box-shadow: 0 5px 0 #16264a;
+}
+
+.btn-navy:active:not(:disabled) {
+	box-shadow: 0 2px 0 #16264a;
+}
+
+.btn-coral {
+	background: var(--coral);
+	color: var(--ink);
+	box-shadow: 0 5px 0 var(--coral-d);
+}
+
+.btn-ghost {
+	height: 44px;
+	padding: 0 14px;
+	border-radius: 12px;
+	border: 1px solid var(--line-2);
+	background: var(--surface);
+	color: var(--text);
+	font-size: 14px;
+	font-weight: 600;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+}
+
+.icon-btn {
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	border-radius: 12px;
+	border: 1px solid var(--line-2);
+	background: var(--surface);
+	color: var(--text);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.icon-btn[aria-pressed='true'] {
+	border-color: var(--sky);
+}
+
+.mark {
+	background-color: #0e1a36;
+	background-image: var(--stratosphere);
+	border: 1px solid var(--line-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 1ms !important;
+		animation-delay: 0ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 1ms !important;
+	}
+
+	/* Elements whose animation ends hidden (toasts) or that only decorate. */
+	[data-motion='still'] {
+		animation: none !important;
+	}
+}
