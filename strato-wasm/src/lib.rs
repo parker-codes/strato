@@ -1,7 +1,7 @@
 //! A thin JSON-in, JSON-out wrapper so the web app can drive [`strato::Game`].
 
 use serde::{Deserialize, Serialize};
-use strato::{Action, Game, PlayerId, Rules};
+use strato::{Action, Difficulty, Game, PlayerId, Rules, Seat};
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize)]
@@ -26,6 +26,9 @@ fn to_json<T: Serialize>(value: &T) -> String {
 #[derive(Deserialize)]
 struct NewGame {
     names: Vec<String>,
+    /// Lines up with `names`; `null` (or a short list) means a human seat.
+    #[serde(default)]
+    bots: Vec<Option<Difficulty>>,
     #[serde(default)]
     rules: Rules,
     seed: u64,
@@ -51,18 +54,23 @@ impl WasmGame {
     #[wasm_bindgen(constructor)]
     pub fn new(setup: &str) -> Result<WasmGame, JsValue> {
         let setup: NewGame = serde_json::from_str(setup).map_err(|e| error("bad_setup", e))?;
-        let make = if setup.shuffle_seats {
-            Game::new_shuffled
-        } else {
-            Game::new
-        };
-        let inner = make(setup.names, setup.rules, setup.seed).map_err(|e| {
-            let code = serde_json::to_value(&e)
-                .ok()
-                .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(String::from))
-                .unwrap_or_else(|| "setup".into());
-            error(&code, e)
-        })?;
+        let seats = setup
+            .names
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| Seat {
+                name,
+                bot: setup.bots.get(i).copied().flatten(),
+            })
+            .collect();
+        let inner =
+            Game::with_seats(seats, setup.rules, setup.seed, setup.shuffle_seats).map_err(|e| {
+                let code = serde_json::to_value(&e)
+                    .ok()
+                    .and_then(|v| v.get("code").and_then(|c| c.as_str()).map(String::from))
+                    .unwrap_or_else(|| "setup".into());
+                error(&code, e)
+            })?;
         Ok(WasmGame { inner })
     }
 
@@ -94,6 +102,13 @@ impl WasmGame {
 
     pub fn view(&self) -> String {
         to_json(&self.inner.view())
+    }
+
+    /// The action a bot seat would take now as JSON, or `undefined` for a human seat or no move.
+    pub fn bot_action(&self, player: usize, seed: u32) -> Option<String> {
+        self.inner
+            .bot_action(PlayerId(player), u64::from(seed))
+            .map(|a| to_json(&a))
     }
 
     /// `[[player, action], …]` for every action that would succeed now.
@@ -133,17 +148,22 @@ mod tests {
         assert!(tampered(|_| {}), "an untouched save must load");
         assert!(!tampered(|s| s["players"] = serde_json::json!([])));
         assert!(!tampered(|s| {
-            s["phase"] = serde_json::json!({"phase": "turn", "player": 9, "step": {"step": "awaiting_draw"}})
+            s["phase"] =
+                serde_json::json!({"phase": "turn", "player": 9, "step": {"step": "awaiting_draw"}})
         }));
         assert!(!tampered(|s| {
             s["finisher"] = serde_json::json!(1);
             s["final_turns_left"] = serde_json::json!(0);
         }));
         assert!(!tampered(|s| s["previous_finisher"] = serde_json::json!(5)));
-        assert!(!tampered(|s| s["rules"]["target_score"] = serde_json::json!(0)));
+        assert!(!tampered(
+            |s| s["rules"]["target_score"] = serde_json::json!(0)
+        ));
         assert!(!tampered(|s| {
             s["deck"].as_array_mut().unwrap().pop();
         }));
-        assert!(!tampered(|s| s["players"][0]["total"] = serde_json::json!(i32::MAX)));
+        assert!(!tampered(
+            |s| s["players"][0]["total"] = serde_json::json!(i32::MAX)
+        ));
     }
 }

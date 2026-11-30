@@ -59,6 +59,12 @@ export class Engine {
 		return JSON.parse(this.game.view());
 	}
 
+	/** What a bot seat would do now, or null for a human seat or when it has no move. */
+	botAction(player: PlayerId, seed: number): Action | null {
+		const json = this.game.bot_action(player, seed >>> 0);
+		return json ? (JSON.parse(json) as Action) : null;
+	}
+
 	legalActions(): [PlayerId, Action][] {
 		return JSON.parse(this.game.legal_actions());
 	}

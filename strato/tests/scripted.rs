@@ -620,7 +620,10 @@ fn ending_between_rounds_does_not_score_anything_new() {
     let events = play(&mut game, A, Action::EndMatch);
     assert!(!events.iter().any(|e| matches!(e, Event::RoundEnded { .. })));
     let view = game.view();
-    assert_eq!(view.players.iter().map(|p| p.total).collect::<Vec<_>>(), totals);
+    assert_eq!(
+        view.players.iter().map(|p| p.total).collect::<Vec<_>>(),
+        totals
+    );
     let lowest = *totals.iter().min().unwrap();
     assert!(view.winners.iter().all(|w| totals[w.0] == lowest));
 }
@@ -637,12 +640,17 @@ fn ending_before_anyone_flips_skips_the_unplayed_round() {
 #[test]
 fn end_match_is_never_offered_to_bots() {
     let game = Game::new(vec!["A".into(), "B".into()], Rules::default(), 3).unwrap();
-    assert!(game.legal_actions().iter().all(|(_, a)| *a != Action::EndMatch));
+    assert!(game
+        .legal_actions()
+        .iter()
+        .all(|(_, a)| *a != Action::EndMatch));
 }
 
 #[test]
 fn shuffled_seating_is_a_seeded_permutation() {
-    let names: Vec<String> = ["Ana", "Ben", "Cy", "Dee", "Eli", "Flo"].map(String::from).to_vec();
+    let names: Vec<String> = ["Ana", "Ben", "Cy", "Dee", "Eli", "Flo"]
+        .map(String::from)
+        .to_vec();
     let order = |seed| {
         Game::new_shuffled(names.clone(), Rules::default(), seed)
             .unwrap()
@@ -656,9 +664,20 @@ fn shuffled_seating_is_a_seeded_permutation() {
     let mut sorted = order(1);
     sorted.sort();
     assert_eq!(sorted, names);
-    assert!((0..20).any(|seed| order(seed) != names), "seating never changed");
+    assert!(
+        (0..20).any(|seed| order(seed) != names),
+        "seating never changed"
+    );
     let plain = Game::new(names.clone(), Rules::default(), 1).unwrap();
-    assert_eq!(plain.view().players.into_iter().map(|p| p.name).collect::<Vec<_>>(), names);
+    assert_eq!(
+        plain
+            .view()
+            .players
+            .into_iter()
+            .map(|p| p.name)
+            .collect::<Vec<_>>(),
+        names
+    );
 }
 
 #[test]
@@ -669,16 +688,26 @@ fn builder_reports_bad_arguments_instead_of_panicking() {
     );
     assert_eq!(
         two_players().grid(4, A_ALMOST_DONE).build().unwrap_err(),
-        SetupError::UnknownPlayer { player: PlayerId(4) }
+        SetupError::UnknownPlayer {
+            player: PlayerId(4)
+        }
     );
 }
 
 #[test]
 fn every_game_the_engine_makes_passes_validation() {
-    let mut game = Game::new_shuffled(vec!["A".into(), "B".into(), "C".into()], Rules::default(), 5).unwrap();
+    let mut game = Game::new_shuffled(
+        vec!["A".into(), "B".into(), "C".into()],
+        Rules::default(),
+        5,
+    )
+    .unwrap();
     for step in 0..400 {
-        game.validate().unwrap_or_else(|e| panic!("step {step}: {e}"));
-        let Some(&(p, a)) = game.legal_actions().first() else { break };
+        game.validate()
+            .unwrap_or_else(|e| panic!("step {step}: {e}"));
+        let Some(&(p, a)) = game.legal_actions().first() else {
+            break;
+        };
         play(&mut game, p, a);
     }
 }
@@ -686,5 +715,11 @@ fn every_game_the_engine_makes_passes_validation() {
 #[test]
 fn partial_rules_fill_in_defaults() {
     let rules: Rules = serde_json::from_str(r#"{"target_score": 50}"#).unwrap();
-    assert_eq!(rules, Rules { target_score: 50, ..Rules::default() });
+    assert_eq!(
+        rules,
+        Rules {
+            target_score: 50,
+            ..Rules::default()
+        }
+    );
 }

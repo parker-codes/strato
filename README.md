@@ -20,6 +20,7 @@ A Skyjo-style card game for the browser. Players try to keep the lowest total in
 - The empty deck is refilled by shuffling the discard pile under its top card.
 - Seating can be shuffled at the start (`Game::new_shuffled`).
 - Any player can end the match early (`Action::EndMatch`): a round in progress is revealed and scored without the finisher penalty, and the lowest total wins.
+- Any seat can be a Novice, Intermediate or Master bot (`Game::with_seats`, `Game::bot_action`); at least one seat in the app stays human.
 
 ## Development
 

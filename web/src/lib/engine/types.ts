@@ -2,6 +2,8 @@
 
 export type PlayerId = number;
 
+export type Difficulty = 'novice' | 'intermediate' | 'master';
+
 export type CellView = { kind: 'empty' } | { kind: 'hidden' } | { kind: 'revealed'; value: number };
 
 export type Source = 'deck' | 'discard';
@@ -25,6 +27,8 @@ export interface PlayerView {
 	grid: CellView[][];
 	visible_score: number;
 	total: number;
+	/** Set when a computer plays this seat. */
+	bot: Difficulty | null;
 }
 
 export interface RoundResult {
@@ -82,6 +86,8 @@ export interface EngineError {
 
 export interface Setup {
 	names: string[];
+	/** Lines up with `names`; null means a human. */
+	bots: (Difficulty | null)[];
 	rules: Rules;
 	seed: number;
 	shuffle_seats: boolean;

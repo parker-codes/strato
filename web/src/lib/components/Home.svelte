@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Rules } from '../engine/types';
+	import type { Difficulty, Rules } from '../engine/types';
 	import { game } from '../game/store.svelte';
 	import HowToPlay from './HowToPlay.svelte';
 	import Sheet from './Sheet.svelte';
@@ -7,9 +7,38 @@
 	const MIN = 2;
 	const MAX = 8;
 
-	let names = $state<string[]>(
-		game.settings.names.length >= MIN ? [...game.settings.names] : ['', '']
-	);
+	const initialNames = game.settings.names.length >= MIN ? [...game.settings.names] : ['', ''];
+	let names = $state<string[]>(initialNames);
+	let bots = $state<(Difficulty | null)[]>(initialNames.map((_, i) => game.settings.bots[i] ?? null));
+
+	const KINDS: (Difficulty | null)[] = [null, 'novice', 'intermediate', 'master'];
+	const KIND_NAME: Record<Difficulty, string> = {
+		novice: 'Novice bot',
+		intermediate: 'Intermediate bot',
+		master: 'Master bot'
+	};
+	const BOT_NAMES = ['Nova', 'Kai', 'Mira', 'Orbit', 'Comet', 'Juno', 'Vega', 'Luna'];
+
+	function botName(): string {
+		const taken = new Set(names.map((n) => n.trim()));
+		return BOT_NAMES.find((n) => !taken.has(n)) ?? 'Bot';
+	}
+
+	/** Human → Novice → Intermediate → Master → Human. */
+	/** Seats whose name we filled in for a bot, so turning them back into a person can clear it. */
+	let autoNamed = $state<boolean[]>(initialNames.map(() => false));
+
+	function cycle(i: number) {
+		const next = KINDS[(KINDS.indexOf(bots[i]) + 1) % KINDS.length];
+		bots[i] = next;
+		if (next && !names[i].trim()) {
+			names[i] = botName();
+			autoNamed[i] = true;
+		} else if (!next && autoNamed[i]) {
+			names[i] = '';
+			autoNamed[i] = false;
+		}
+	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
 	let sheet = $state<'none' | 'rules' | 'how'>('none');
@@ -26,16 +55,22 @@
 		});
 	});
 
-	function add() {
-		if (names.length < MAX) names = [...names, ''];
+	function add(bot: Difficulty | null = null) {
+		if (names.length >= MAX) return;
+		names = [...names, bot ? botName() : ''];
+		bots = [...bots, bot];
+		autoNamed = [...autoNamed, bot !== null];
 	}
 
 	function remove(i: number) {
-		if (names.length > MIN) names = names.filter((_, j) => j !== i);
+		if (names.length <= MIN) return;
+		names = names.filter((_, j) => j !== i);
+		bots = bots.filter((_, j) => j !== i);
+		autoNamed = autoNamed.filter((_, j) => j !== i);
 	}
 
 	function deal() {
-		error = game.start(filled, rules, shuffle);
+		error = game.start(filled, bots, rules, shuffle);
 	}
 </script>
 
@@ -58,20 +93,54 @@
 	>
 		<div class="row-head">
 			<h2>Players</h2>
+			<span class="hint">Tap the icon to make a seat a bot</span>
 			<span class="count">{names.length} of {MAX}</span>
 		</div>
 		<div class="players">
 			{#each names as _, i (i)}
 				<div class="player">
-					<label class="visually-hidden" for="p{i}">Player {i + 1}</label>
+					<label class="visually-hidden" for="p{i}">Player {i + 1} name</label>
 					<input
 						id="p{i}"
 						type="text"
 						maxlength="14"
 						autocomplete="off"
 						placeholder="Player {i + 1}"
+						class:bot={bots[i] !== null}
+						oninput={() => (autoNamed[i] = false)}
 						bind:value={names[i]}
 					/>
+					<button
+						type="button"
+						class="kind"
+						class:is-bot={bots[i] !== null}
+						style:right={names.length > MIN ? null : '4px'}
+						aria-label="Player {i + 1} is {bots[i] ? `a ${KIND_NAME[bots[i]]}` : 'a person'}. Change"
+						title={bots[i] ? KIND_NAME[bots[i]] : 'Person'}
+						onclick={() => cycle(i)}
+					>
+						{#if bots[i]}
+							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+								><rect x="2.5" y="5" width="11" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.6" /><path
+									d="M8 2v3"
+									stroke="currentColor"
+									stroke-width="1.6"
+									stroke-linecap="round"
+								/><circle cx="6" cy="9" r="1.1" fill="currentColor" /><circle cx="10" cy="9" r="1.1" fill="currentColor" /></svg
+							>
+							<span class="level">{bots[i][0].toUpperCase()}</span>
+						{:else}
+							<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+								><circle cx="8" cy="5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.6" /><path
+									d="M2.8 14c.6-2.8 2.7-4.3 5.2-4.3s4.6 1.5 5.2 4.3"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.6"
+									stroke-linecap="round"
+								/></svg
+							>
+						{/if}
+					</button>
 					{#if names.length > MIN}
 						<button type="button" class="remove" aria-label="Remove player {i + 1}" onclick={() => remove(i)}>
 							<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
@@ -82,7 +151,8 @@
 				</div>
 			{/each}
 			{#if names.length < MAX}
-				<button type="button" class="add" onclick={add}>Add player</button>
+				<button type="button" class="add" onclick={() => add()}>Add player</button>
+				<button type="button" class="add" onclick={() => add('intermediate')}>Add bot</button>
 			{/if}
 		</div>
 
@@ -199,6 +269,14 @@
 		font-size: 20px;
 	}
 
+	.hint {
+		flex: 1;
+		font-size: 12px;
+		color: var(--muted);
+		text-align: right;
+		margin-right: 10px;
+	}
+
 	.count {
 		font-size: 13px;
 		color: var(--muted);
@@ -220,8 +298,40 @@
 		border-radius: 12px;
 		border: 1px solid var(--line-2);
 		background: var(--surface);
-		padding: 0 36px 0 12px;
+		padding: 0 78px 0 12px;
 		font-size: 16px;
+	}
+
+	input.bot {
+		border-color: var(--violet);
+	}
+
+	.kind {
+		position: absolute;
+		right: 38px;
+		top: 4px;
+		height: 36px;
+		min-width: 36px;
+		padding: 0 6px;
+		border-radius: 9px;
+		border: 0;
+		background: var(--line);
+		color: var(--soft);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 2px;
+	}
+
+	.kind.is-bot {
+		background: var(--violet);
+		color: var(--ink);
+	}
+
+	.level {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 12px;
 	}
 
 	input[type='text']::placeholder {
