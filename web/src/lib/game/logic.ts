@@ -72,3 +72,15 @@ export function ordinal(n: number): string {
 	const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
 	return `${n}${suffix}`;
 }
+
+/** Deal animation timing, shared by the table (which plays it) and the store (which waits for it). */
+export const DEAL = { shuffle: 750, fly: 420 };
+
+/** Gap between cards so a big table deals in about the same time as a small one. */
+export function dealGap(players: number): number {
+	return Math.min(45, 1500 / (12 * players));
+}
+
+export function dealDuration(players: number): number {
+	return DEAL.shuffle + 12 * players * dealGap(players) + DEAL.fly + 100;
+}

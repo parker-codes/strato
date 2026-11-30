@@ -2,9 +2,10 @@
 	import { onMount, tick } from 'svelte';
 	import { hapticsSupported } from '../audio/haptics';
 	import { cubicIn, cubicOut } from 'svelte/easing';
-	import { fly as slide } from 'svelte/transition';
+	import { fade, fly as slide } from 'svelte/transition';
+	import { sfx } from '../audio/sfx';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, faceUpCount, focusPlayer, hiddenCount } from '../game/logic';
+	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount } from '../game/logic';
 	import PlayerIcon from './PlayerIcon.svelte';
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
@@ -51,8 +52,8 @@
 	});
 
 	const prompt = $derived.by(() => {
-		if (!me) return '';
-		if (online?.status === 'away') return `Waiting for ${online.hostName} to reconnect…`;
+		if (!me || game.dealing) return '';
+		if (online?.status === 'away') return `Waiting for ${online.hostName}…`;
 		if (botTurn) return `${me.name} is thinking…`;
 		if (game.busy) {
 			const next = game.view && focusPlayer(game.view);
@@ -172,6 +173,97 @@
 		return () => (game.onMotion = null);
 	});
 
+	let dealt = 0;
+	$effect(() => {
+		const token = game.deal;
+		if (!game.dealing || token === dealt) return;
+		dealt = token;
+		void tick().then(playDeal);
+	});
+
+	const shown = (el: Element | null | undefined): el is HTMLElement => !!el && el.getClientRects().length > 0;
+
+	/** Riffles the deck, then sends cards round the table one at a time, each landing in its slot. */
+	function playDeal() {
+		const deck = deckEl;
+		if (!shown(deck) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		const from = deck.getBoundingClientRect();
+		// Delays count from when the deal began, so cards land when the store expects.
+		const late = performance.now() - game.dealAt;
+		const cx = from.left + from.width / 2;
+		const cy = from.top + from.height / 2;
+		sfx.shuffle();
+		deck.animate(
+			[
+				{ transform: 'none' },
+				{ transform: 'translateX(-10px) rotate(-7deg)' },
+				{ transform: 'translateX(10px) rotate(7deg)' },
+				{ transform: 'translateX(-8px) rotate(-5deg)' },
+				{ transform: 'translateX(8px) rotate(5deg)' },
+				{ transform: 'translateY(-6px) scale(1.04)' },
+				{ transform: 'none' }
+			],
+			{ duration: Math.max(200, DEAL.shuffle - 80 - late), easing: 'ease-in-out' }
+		);
+		const gap = dealGap(n);
+		const root = deck.closest('.table') ?? document;
+		// The first discard turns up once everyone has their cards.
+		discardEl?.animate(
+			[{ transform: 'rotateY(90deg) scale(0.8)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+			{ duration: 260, delay: Math.max(0, DEAL.shuffle + 12 * n * gap + 120 - late), easing: 'ease-out', fill: 'backwards' }
+		);
+		let k = 0;
+		for (let card = 0; card < 12; card++) {
+			for (const p of view.players) {
+				const delay = Math.max(0, DEAL.shuffle + k++ * gap - late);
+				const grid = [...root.querySelectorAll(`.grid[data-player="${p.id}"]`)].find(shown);
+				if (grid) {
+					const cell = grid.querySelectorAll<HTMLElement>('[data-cell]')[card];
+					if (!cell) continue;
+					const to = cell.getBoundingClientRect();
+					const dx = cx - (to.left + to.width / 2);
+					const dy = cy - (to.top + to.height / 2);
+					const start = Math.min(1.6, from.width / Math.max(1, to.width));
+					cell.animate(
+						[
+							{ transform: `translate(${dx}px, ${dy}px) rotate(${card % 2 ? 9 : -9}deg) scale(${start})`, opacity: 0 },
+							{ opacity: 1, offset: 0.12 },
+							{ transform: 'none', opacity: 1 }
+						],
+						{ duration: DEAL.fly, delay, easing: 'cubic-bezier(.2,.75,.25,1)', fill: 'backwards' }
+					);
+					if (p.id === focus) sfx.deal(delay / 1000);
+				} else if (card % 3 === 0) {
+					const ring = root.querySelector(`.seat[data-player="${p.id}"] .ring`);
+					if (shown(ring)) ghost(from, ring.getBoundingClientRect(), delay);
+				}
+			}
+		}
+	}
+
+	/** A loose card back flying from the deck to a seat that has no grid on screen. */
+	function ghost(from: DOMRect, to: DOMRect, delay: number) {
+		const el = document.createElement('div');
+		el.className = 'deal-ghost';
+		Object.assign(el.style, {
+			left: `${from.left}px`,
+			top: `${from.top}px`,
+			width: `${from.width}px`,
+			height: `${from.height}px`
+		});
+		document.body.append(el);
+		const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+		const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+		el.animate(
+			[
+				{ transform: 'none', opacity: 0 },
+				{ opacity: 1, offset: 0.1 },
+				{ transform: `translate(${dx}px, ${dy}px) rotate(14deg) scale(0.35)`, opacity: 0.2 }
+			],
+			{ duration: DEAL.fly, delay, easing: 'cubic-bezier(.3,.6,.3,1)', fill: 'both' }
+		).onfinish = () => el.remove();
+	}
+
 	$effect(() => {
 		// A new player's grid takes over the bottom; nothing of the old one should stay hidden.
 		void focus;
@@ -240,7 +332,7 @@
 	<!-- Phones: every seat as an avatar; tap one to see that grid. -->
 	<nav class="seats" aria-label="Players" style="--n: {n}">
 		{#each view.players as p (p.id)}
-			<button type="button" class="seat" onclick={() => peek(p.id)} aria-label="See {p.name}'s cards">
+			<button type="button" class="seat" data-player={p.id} onclick={() => peek(p.id)} aria-label="See {p.name}'s cards">
 				<span class="ring" class:turn={p.id === current || p.id === focus}>
 					<span class="avatar" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 				</span>
@@ -486,6 +578,13 @@
 			<p>Total {p.total} · {hiddenCount(p.grid)} face down</p>
 		</div>
 	</Sheet>
+{/if}
+
+{#if game.banner}
+	<div class="banner" role="status" aria-live="assertive" in:slide={{ x: -60, duration: 260 }} out:fade={{ duration: 300 }}>
+		<strong>{game.banner.title}</strong>
+		<span>{game.banner.sub}</span>
+	</div>
 {/if}
 
 {#if game.overlay === 'round' && view.last_round}
@@ -1156,5 +1255,47 @@
 		to {
 			transform: rotate(-360deg);
 		}
+	}
+
+	.banner {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 50%;
+		z-index: 35;
+		translate: 0 -50%;
+		padding: 14px 16px 12px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		pointer-events: none;
+		color: var(--ink);
+		background: linear-gradient(90deg, transparent, var(--amber) 14%, var(--amber) 86%, transparent);
+		box-shadow: 0 6px 0 rgba(183, 134, 15, 0.55);
+	}
+
+	.banner strong {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: clamp(28px, 9vw, 44px);
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		line-height: 1;
+	}
+
+	.banner span {
+		font-size: 14px;
+		font-weight: 700;
+	}
+
+	:global(.deal-ghost) {
+		position: fixed;
+		z-index: 30;
+		pointer-events: none;
+		border-radius: 8px;
+		background-color: #0e1a36;
+		background-image: var(--stratosphere);
+		border: 2px solid var(--line-2);
 	}
 </style>
