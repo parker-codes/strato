@@ -1,7 +1,9 @@
 <script lang="ts">
 	import type { Difficulty, Rules } from '../engine/types';
 	import { game } from '../game/store.svelte';
+	import { dailyStreak, dateKey } from '../game/stats';
 	import HowToPlay from './HowToPlay.svelte';
+	import StatsPanel from './StatsPanel.svelte';
 	import Sheet from './Sheet.svelte';
 
 	const MIN = 2;
@@ -12,6 +14,8 @@
 	let bots = $state<(Difficulty | null)[]>(initialNames.map((_, i) => game.settings.bots[i] ?? null));
 
 	const KINDS: (Difficulty | null)[] = [null, 'novice', 'intermediate', 'master'];
+	// iOS has no install prompt; people add the app from Safari's Share menu instead.
+	const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
 	const KIND_NAME: Record<Difficulty, string> = {
 		novice: 'Novice bot',
 		intermediate: 'Intermediate bot',
@@ -41,7 +45,9 @@
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
-	let sheet = $state<'none' | 'rules' | 'how'>('none');
+	let sheet = $state<'none' | 'rules' | 'how' | 'stats'>('none');
+	const today = $derived(game.todaysDaily);
+	const streak = $derived(dailyStreak(game.stats, dateKey()));
 	let error = $state<string | null>(null);
 
 	/** Blank names get a seat number; repeats get a suffix so the history stays unambiguous. */
@@ -165,11 +171,30 @@
 		<div class="links">
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>House rules</button>
 			<button type="button" class="btn-ghost" onclick={() => (sheet = 'how')}>How to play</button>
+			<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
+			{#if game.canInstall}
+				<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install app</button>
+			{/if}
 		</div>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 		<button type="submit" class="btn btn-amber deal">Deal cards</button>
+		<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
+			<span>Daily deal</span>
+			<small>
+				{#if today}
+					Today: {today.score}{today.won ? ', won' : ''}. Play again for fun
+				{:else if streak > 0}
+					Keep your {streak}-day streak going
+				{:else}
+					Same cards for everyone today
+				{/if}
+			</small>
+		</button>
+		{#if ios && !game.installed}
+			<p class="ios-hint">Play full screen: tap Share, then “Add to Home Screen”.</p>
+		{/if}
 	</form>
 </main>
 
@@ -200,6 +225,10 @@
 				<span>Double the score of whoever goes out without the lowest</span>
 			</label>
 		</div>
+	</Sheet>
+{:else if sheet === 'stats'}
+	<Sheet title="Stats" onclose={() => (sheet = 'none')}>
+		<StatsPanel stats={game.stats} />
 	</Sheet>
 {:else if sheet === 'how'}
 	<Sheet title="How to play" onclose={() => (sheet = 'none')}>
@@ -417,8 +446,44 @@
 		gap: 8px;
 	}
 
+	.links {
+		flex-wrap: wrap;
+	}
+
 	.links .btn-ghost {
-		flex: 1;
+		flex: 1 1 30%;
+		padding: 0 8px;
+		font-size: 13px;
+		white-space: nowrap;
+	}
+
+	.daily {
+		height: auto;
+		min-height: 58px;
+		padding: 8px 16px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+	}
+
+	.daily small {
+		font-family: var(--body);
+		font-weight: 600;
+		font-size: 12px;
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
+	.install {
+		border-color: var(--sky);
+	}
+
+	.ios-hint {
+		margin: 0;
+		text-align: center;
+		font-size: 13px;
+		color: var(--muted);
 	}
 
 	.error {
