@@ -22,7 +22,7 @@
 			<h3>Cards</h3>
 			<div class="legend" aria-label="Cards run from −2 to 12">
 				{#each LEGEND as value (value)}
-					<Card cell={{ kind: 'revealed', value }} width="34px" corner={false} />
+					<Card cell={{ kind: 'revealed', value }} width="34px" />
 				{/each}
 			</div>
 			<p>Cards run from −2 to 12.</p>

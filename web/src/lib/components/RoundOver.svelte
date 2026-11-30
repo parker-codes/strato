@@ -52,7 +52,7 @@
 							{/if}
 						</strong>
 					</div>
-					<Grid player={p} width="var(--mw)" gap="3px" corners={false} />
+					<Grid player={p} width="var(--mw)" gap="3px" />
 				</div>
 			{/each}
 		</div>

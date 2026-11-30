@@ -439,7 +439,7 @@
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
 					<span class="opp-score" aria-label="showing {p.visible_score}"><span class="word">showing</span><strong>{p.visible_score}</strong></span>
 				</div>
-				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} corners={false} hide={hiddenFor(p.id)} />
+				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} hide={hiddenFor(p.id)} />
 				{#if hiddenCount(p.grid) <= 2 && hiddenCount(p.grid) > 0 && phase.phase === 'turn'}
 					<span class="warn">{hiddenCount(p.grid)} hidden left</span>
 				{/if}
@@ -474,7 +474,6 @@
 						<div class="drop">
 							<Card
 								cell={{ kind: 'revealed', value: view.discard_top }}
-								corner={false}
 								width="var(--pw)"
 								target={awaitingDraw}
 								label={awaitingDraw
@@ -498,7 +497,6 @@
 						<Card
 							cell={{ kind: 'revealed', value: held.value }}
 							width="var(--hw)"
-							corner={false}
 							glow
 							label="In hand: {held.value}"
 						/>
@@ -573,7 +571,7 @@
 		style="left: {f.from.left}px; top: {f.from.top}px"
 		use:flyTo={f}
 	>
-		<Card cell={{ kind: 'revealed', value: f.value }} width="{f.from.width}px" corner={false} />
+		<Card cell={{ kind: 'revealed', value: f.value }} width="{f.from.width}px" />
 	</div>
 {/each}
 
