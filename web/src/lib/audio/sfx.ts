@@ -117,9 +117,9 @@ export const sfx = {
 		blip(110, 165, 0.6, 'triangle', 0.22, 0.08);
 	},
 	/** A riffle: a run of quick paper flicks that speeds up. */
-	shuffle() {
-		for (let i = 0; i < 14; i++) rustle(i * 0.045 - i * i * 0.0008, 0.05, 2600 + (i % 3) * 500, 0.11);
-		rustle(0.62, 0.12, 1400, 0.14);
+	shuffle(delay = 0) {
+		for (let i = 0; i < 14; i++) rustle(delay + i * 0.045 - i * i * 0.0008, 0.05, 2600 + (i % 3) * 500, 0.11);
+		rustle(delay + 0.62, 0.12, 1400, 0.14);
 	},
 	/** One card sliding off the deck. */
 	deal(delay = 0) {

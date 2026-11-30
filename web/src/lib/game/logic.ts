@@ -74,7 +74,7 @@ export function ordinal(n: number): string {
 }
 
 /** Deal animation timing, shared by the table (which plays it) and the store (which waits for it). */
-export const DEAL = { shuffle: 750, fly: 420 };
+export const DEAL = { shuffle: 1300, fly: 420 };
 
 /** Gap between cards so a big table deals in about the same time as a small one. */
 export function dealGap(players: number): number {

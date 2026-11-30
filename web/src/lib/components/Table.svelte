@@ -193,7 +193,11 @@
 
 	onMount(() => {
 		game.onMotion = (m) => void launch(m);
-		return () => (game.onMotion = null);
+		return () => {
+			game.onMotion = null;
+			// Deal and riffle cards live on <body>; don't leave any behind on another screen.
+			for (const el of document.querySelectorAll('.deal-ghost')) el.remove();
+		};
 	});
 
 	/** The slot to keep empty in `id`'s grid while its card is still flying. */
@@ -218,19 +222,11 @@
 		const late = performance.now() - game.dealAt;
 		const cx = from.left + from.width / 2;
 		const cy = from.top + from.height / 2;
-		sfx.shuffle();
-		deck.animate(
-			[
-				{ transform: 'none' },
-				{ transform: 'translateX(-10px) rotate(-7deg)' },
-				{ transform: 'translateX(10px) rotate(7deg)' },
-				{ transform: 'translateX(-8px) rotate(-5deg)' },
-				{ transform: 'translateX(8px) rotate(5deg)' },
-				{ transform: 'translateY(-6px) scale(1.04)' },
-				{ transform: 'none' }
-			],
-			{ duration: Math.max(200, DEAL.shuffle - 80 - late), easing: 'ease-in-out' }
-		);
+		// A table that mounts late joins the riffle partway rather than skipping it.
+		if (late < DEAL.shuffle - 300) {
+			sfx.shuffle(Math.max(0, RIFFLE.start - late) / 1000);
+			riffle(deck, from, late);
+		}
 		const gap = dealGap(n);
 		const root = deck.closest('.table') ?? document;
 		// Look each seat's grid and ring up once, by data attribute rather than a built selector.
@@ -275,6 +271,50 @@
 					if (ring) ghost(from, ring.getBoundingClientRect(), delay);
 				}
 			}
+		}
+	}
+
+	// Riffle timing (ms) within DEAL.shuffle: split into two packets, then cards fall back in turn.
+	const RIFFLE = { split: 260, start: 340, step: 48, fall: 80, cards: 12 };
+
+	/** Two packets of card backs split off the deck and fall back together, alternating sides. */
+	function riffle(deck: HTMLElement, from: DOMRect, late: number) {
+		const total = DEAL.shuffle;
+		const at = (ms: number) => Math.min(1, ms / total);
+		deck.style.visibility = 'hidden';
+		let left = RIFFLE.cards;
+		for (let i = 0; i < RIFFLE.cards; i++) {
+			const el = document.createElement('div');
+			el.className = 'deal-ghost';
+			Object.assign(el.style, {
+				left: `${from.left}px`,
+				top: `${from.top}px`,
+				width: `${from.width}px`,
+				height: `${from.height}px`
+			});
+			document.body.append(el);
+			const side = i % 2 ? 1 : -1;
+			const lift = -i * 0.7;
+			const out = `translate(${side * from.width * 0.72}px, ${lift - 6}px) rotate(${side * 9}deg)`;
+			const home = `translate(0, ${lift}px) rotate(${((i % 3) - 1) * 1.5}deg)`;
+			const drop = RIFFLE.start + i * RIFFLE.step;
+			const animation = el.animate(
+				[
+					{ offset: 0, transform: `translate(0, ${lift}px)`, zIndex: 30 + i },
+					{ offset: at(RIFFLE.split), transform: out, zIndex: 30 + i },
+					{ offset: at(drop), transform: out, zIndex: 30 + i },
+					{ offset: at(drop + RIFFLE.fall), transform: home, zIndex: 60 + i },
+					{ offset: 0.9, transform: home, zIndex: 60 + i },
+					{ offset: 1, transform: `translate(0, ${lift}px) scale(1.03)`, zIndex: 60 + i }
+				],
+				{ duration: total, delay: -late, easing: 'ease-in-out', fill: 'both' }
+			);
+			const done = () => {
+				el.remove();
+				if (--left === 0) deck.style.visibility = '';
+			};
+			animation.onfinish = done;
+			animation.oncancel = done;
 		}
 	}
 
