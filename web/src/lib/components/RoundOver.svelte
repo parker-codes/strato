@@ -80,7 +80,10 @@
 									: 'var(--sky)'}"
 						></span></span
 					>
-					<span class="tt"><strong>{p.total}</strong> <small>+{p.round}</small></span>
+					<span class="tt"
+						><strong>{p.total}</strong>
+						{#if result.round > 1}<small>{p.round < 0 ? '−' : '+'}{Math.abs(p.round)}</small>{/if}</span
+					>
 				</li>
 			{/each}
 		</ol>

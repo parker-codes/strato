@@ -5,7 +5,7 @@
 	import { fade, fly as slide } from 'svelte/transition';
 	import { sfx } from '../audio/sfx';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount } from '../game/logic';
+	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout } from '../game/logic';
 	import PlayerIcon from './PlayerIcon.svelte';
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
@@ -25,8 +25,10 @@
 	const focus = $derived(game.focus);
 	/** Whose move it is (or whose opening flips are due). */
 	const actor = $derived(focus !== null ? view.players[focus] : null);
-	/** Wide screens show every grid at once, so the big grid stays with this device's person. */
-	let wide = $state(typeof matchMedia !== 'undefined' && matchMedia('(min-width: 700px)').matches);
+	let vw = $state(typeof window !== 'undefined' ? innerWidth : 400);
+	let vh = $state(typeof window !== 'undefined' ? innerHeight : 800);
+	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
+	const layout = $derived(tableLayout(vw, vh, n));
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
 		if (online) return online.me ?? focus;
@@ -34,7 +36,8 @@
 		if (focus !== null && !game.isBot(focus)) lastPerson = focus;
 		return lastPerson ?? view.players.find((p) => p.bot === null)?.id ?? focus;
 	});
-	const mainId = $derived(wide ? home : focus);
+	// With every grid on screen the big one stays with this device's person; otherwise it follows the turn.
+	const mainId = $derived(layout.all ? home : focus);
 	/** The player whose grid fills the bottom of the screen. */
 	const me = $derived(mainId !== null ? view.players[mainId] : null);
 	const current = $derived(phase.phase === 'turn' ? phase.player : null);
@@ -190,13 +193,7 @@
 
 	onMount(() => {
 		game.onMotion = (m) => void launch(m);
-		const query = matchMedia('(min-width: 700px)');
-		const resize = () => (wide = query.matches);
-		query.addEventListener('change', resize);
-		return () => {
-			game.onMotion = null;
-			query.removeEventListener('change', resize);
-		};
+		return () => (game.onMotion = null);
 	});
 
 	/** The slot to keep empty in `id`'s grid while its card is still flying. */
@@ -325,9 +322,12 @@
 
 <p class="visually-hidden" role="status" aria-live="polite">{game.toast?.text ?? ''}</p>
 
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
+
 <div
 	class="table"
-	style="--opp-n: {Math.max(1, others.length)}"
+	class:all={layout.all}
+	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px"
 	inert={panel !== 'none' || game.overlay !== 'none'}
 >
 	<header>
@@ -646,11 +646,10 @@
 
 <style>
 	.table {
+		/* --cw and --ow come from tableLayout(), which also decides whether opponents' grids fit. */
 		--g: 8px;
-		--cw: max(28px, min(calc((100vw - 56px) / 4), calc((100dvh - 350px) / 5.6), 112px));
 		--pw: calc(var(--cw) * 0.8);
 		--hw: var(--cw);
-		--ow: 0px;
 		position: relative;
 		height: 100dvh;
 		display: grid;
@@ -924,6 +923,14 @@
 		color: var(--coral);
 	}
 
+	.table.all .seats {
+		display: none;
+	}
+
+	.table.all .opponents {
+		display: flex;
+	}
+
 	/* ---- center ---- */
 	.center {
 		grid-area: center;
@@ -1193,11 +1200,6 @@
 	@media (min-width: 700px) {
 		.table {
 			--g: 12px;
-			--ow: clamp(12px, calc((100vw - 64px - (var(--opp-n) - 1) * 12px) / var(--opp-n) / 4.9), 36px);
-			--cw: max(
-				28px,
-				min(calc((100dvh - 330px - var(--ow) * 4.2) / 5.5), calc((100vw - 64px) / 5), 120px)
-			);
 			--pw: calc(var(--cw) * 0.78);
 			--hw: calc(var(--cw) * 0.95);
 			padding: 16px 24px 16px;
@@ -1205,14 +1207,6 @@
 		}
 
 		.chips {
-			display: flex;
-		}
-
-		.seats {
-			display: none;
-		}
-
-		.opponents {
 			display: flex;
 		}
 
