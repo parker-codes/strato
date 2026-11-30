@@ -14,6 +14,8 @@ import {
 	type Rules,
 	type Setup
 } from '../engine';
+import { openRoom, type Room } from '../net/room';
+import { newRoomCode, uniqueName, type LobbySeat, type Message } from '../net/protocol';
 import { focusPlayer, faceUpCount } from './logic';
 import {
 	EMPTY_STATS,
@@ -30,6 +32,23 @@ import {
 const SAVE_KEY = 'strato:game:v1';
 const SETTINGS_KEY = 'strato:settings:v1';
 const STATS_KEY = 'strato:stats:v1';
+/** A guest's last online game, so they can rejoin after closing the app. */
+const GUEST_KEY = 'strato:guest:v1';
+const CLIENT_KEY = 'strato:client:v1';
+
+/** Who this device is in an online game. */
+export interface Online {
+	role: 'host' | 'guest';
+	code: string;
+	/** connecting: guest looking for the host; away: guest lost the host mid-game. */
+	status: 'connecting' | 'lobby' | 'playing' | 'away';
+	seats: LobbySeat[];
+	/** This device's seat in the game, once it has started. */
+	me: PlayerId | null;
+	/** Whether each game seat's device is connected (bots and the host always are). */
+	connected: boolean[];
+	hostName: string;
+}
 
 export interface Toast {
 	id: number;
@@ -58,9 +77,13 @@ export interface Settings {
 	bots: (Difficulty | null)[];
 	shuffleSeats: boolean;
 	rules: Rules;
+	/** Name used for online games. */
+	myName: string;
 }
 
 interface Saved {
+	/** Set when this device hosted the game online, so a reload can reopen the room. */
+	online?: { code: string; seats: LobbySeat[] } | null;
 	game: string;
 	/** The daily deal's date, when this game is one. */
 	daily?: string | null;
@@ -75,7 +98,8 @@ const DEFAULT_SETTINGS: Settings = {
 	names: ['', ''],
 	bots: [null, null],
 	shuffleSeats: true,
-	rules: DEFAULT_RULES
+	rules: DEFAULT_RULES,
+	myName: ''
 };
 
 function read<T>(key: string): T | null {
@@ -116,7 +140,8 @@ function cleanSettings(raw: unknown): Settings {
 		names: kept,
 		bots,
 		shuffleSeats: s.shuffleSeats !== false,
-		rules: { ...DEFAULT_RULES, ...(s.rules && typeof s.rules === 'object' ? s.rules : {}) }
+		rules: { ...DEFAULT_RULES, ...(s.rules && typeof s.rules === 'object' ? s.rules : {}) },
+		myName: typeof s.myName === 'string' ? s.myName.slice(0, 14) : ''
 	};
 }
 
@@ -124,7 +149,7 @@ let nextId = 1;
 
 export class GameStore {
 	ready = $state(false);
-	screen = $state<'home' | 'game'>('home');
+	screen = $state<'home' | 'lobby' | 'game'>('home');
 	view = $state<GameView | null>(null);
 	mode = $state<'swap' | 'flip'>('swap');
 	toast = $state<Toast | null>(null);
@@ -137,6 +162,16 @@ export class GameStore {
 	stats = $state<StatsData>(EMPTY_STATS);
 	/** Date of the daily deal being played, or null for a regular game. */
 	daily = $state<string | null>(null);
+	/** Set while playing or setting up an online game. */
+	online = $state<Online | null>(null);
+	/** A guest's last online game, offered as "Rejoin" on the home screen. */
+	rejoin = $state<{ code: string; name: string } | null>(null);
+	/** A guest sent a move and is waiting for the host to apply it. */
+	private pending = $state(false);
+	private room: Room | null = null;
+	private hostPeer: string | null = null;
+	/** Host only: which guest device each connected peer is. */
+	private peerClient = new Map<string, string>();
 
 	/** Set by the table so it can animate cards; the store works without it. */
 	onMotion: ((motion: Motion) => void) | null = null;
@@ -158,10 +193,22 @@ export class GameStore {
 		return player !== null && player !== undefined && !!this.view?.players[player]?.bot;
 	}
 
+	/** Whether the person holding this device may act on the grid on screen right now. */
+	get canAct(): boolean {
+		if (this.busy || this.pending || this.focus === null) return false;
+		if (this.online) return this.online.status === 'playing' && this.focus === this.online.me;
+		return !this.isBot(this.focus);
+	}
+
 	/** The bot whose move it is, if any; humans are never waited on here. */
 	get botToMove(): PlayerId | null {
 		const phase = this.view?.phase;
 		if (!phase || this.overlay !== 'none' || this.screen !== 'game') return null;
+		if (this.online && phase.phase === 'flip_to_start' && this.view) {
+			// Online, people flip at the same time on their own phones; bots shouldn't wait their turn.
+			const bot = this.view.players.find((p) => p.bot !== null && faceUpCount(p.grid) < 2);
+			return bot ? bot.id : null;
+		}
 		const actor = phase.phase === 'turn' ? phase.player : phase.phase === 'flip_to_start' ? this.focus : null;
 		return this.isBot(actor) ? actor : null;
 	}
@@ -174,6 +221,10 @@ export class GameStore {
 		this.stats = cleanStats(read<unknown>(STATS_KEY));
 		this.watchInstall();
 		this.hasSave = read<Saved>(SAVE_KEY) !== null;
+		this.rejoin = read<{ code: string; name: string }>(GUEST_KEY);
+		addEventListener('visibilitychange', () => {
+			if (!document.hidden) document.title = 'Strato';
+		});
 		this.ready = true;
 	}
 
@@ -217,7 +268,8 @@ export class GameStore {
 		bots: (Difficulty | null)[],
 		rules: Rules,
 		shuffleSeats: boolean,
-		daily: string | null = null
+		daily: string | null = null,
+		remember = daily === null
 	): string | null {
 		if (bots.length && bots.every((b) => b !== null)) return 'Add at least one human player.';
 		const setup: Setup = {
@@ -229,7 +281,7 @@ export class GameStore {
 		};
 		const engine = Engine.create(setup);
 		if (isEngineError(engine)) return engine.message;
-		if (!daily) this.saveSettings({ names, bots, rules, shuffleSeats });
+		if (remember) this.saveSettings({ names, bots, rules, shuffleSeats });
 		this.daily = daily;
 		this.resetTransient();
 		this.engine = engine;
@@ -259,6 +311,7 @@ export class GameStore {
 			this.history = Array.isArray(saved.history) ? saved.history : [];
 			this.daily = typeof saved.daily === 'string' ? saved.daily : null;
 			this.log = Array.isArray(saved.log) ? saved.log : [];
+			if (saved.online?.code) this.reopenHosting(saved.online.code, saved.online.seats ?? []);
 		}
 		this.resetTransient();
 		this.view = this.engine.view();
@@ -301,6 +354,11 @@ export class GameStore {
 	}
 
 	playAgain() {
+		if (this.online) {
+			if (this.online.role === 'host') this.startOnline();
+			else this.showToast(`Waiting for ${this.online.hostName} to start a new game`, 'plain');
+			return;
+		}
 		if (this.daily) {
 			this.startDaily();
 			return;
@@ -310,6 +368,7 @@ export class GameStore {
 	}
 
 	home() {
+		if (this.online) this.leaveOnline();
 		this.resetTransient();
 		this.screen = 'home';
 		this.hasSave = this.engine !== null && this.view?.phase.phase !== 'match_over';
@@ -323,17 +382,353 @@ export class GameStore {
 		return this.view?.players[player]?.name ?? `Player ${player + 1}`;
 	}
 
+	// ---- online play: the host's device runs the game; guests send moves and show what it sends back ----
+
+	private get client(): string {
+		let id = read<string>(CLIENT_KEY);
+		if (!id) {
+			id = crypto.randomUUID();
+			write(CLIENT_KEY, id);
+		}
+		return id;
+	}
+
+	/** Opens a room this device hosts and shows its lobby. */
+	hostOnline(name: string) {
+		const me = name.trim().slice(0, 14) || 'Host';
+		this.saveSettings({ myName: me });
+		this.leaveOnline();
+		this.engine = null;
+		write(SAVE_KEY, null);
+		const code = newRoomCode();
+		this.online = {
+			role: 'host',
+			code,
+			status: 'lobby',
+			seats: [{ name: me, bot: null, host: true, online: true }],
+			me: null,
+			connected: [],
+			hostName: me
+		};
+		this.room = openRoom(code, {
+			message: (m, peer) => this.onHostMessage(m, peer),
+			join: () => {},
+			leave: (peer) => this.onGuestGone(peer)
+		});
+		this.screen = 'lobby';
+	}
+
+	/** After a reload, the host reopens the same room so guests reconnect on their own. */
+	private reopenHosting(code: string, seats: LobbySeat[]) {
+		const host = seats.find((s) => s.host);
+		this.online = {
+			role: 'host',
+			code,
+			status: 'playing',
+			seats: seats.map((s) => ({ ...s, online: s.host === true || s.bot !== null })),
+			me: null,
+			connected: [],
+			hostName: host?.name ?? 'Host'
+		};
+		this.room = openRoom(code, {
+			message: (m, peer) => this.onHostMessage(m, peer),
+			join: () => {},
+			leave: (peer) => this.onGuestGone(peer)
+		});
+		this.mapSeats();
+	}
+
+	addOnlineBot(level: Difficulty) {
+		const online = this.online;
+		if (online?.role !== 'host' || online.status !== 'lobby' || online.seats.length >= 8) return;
+		const taken = online.seats.map((s) => s.name);
+		const name = ['Nova', 'Kai', 'Mira', 'Orbit', 'Comet', 'Juno', 'Vega', 'Luna'].find((n) => !taken.includes(n)) ?? 'Bot';
+		online.seats = [...online.seats, { name: uniqueName(name, taken), bot: level, online: true }];
+		this.broadcastLobby();
+	}
+
+	/** Novice → Intermediate → Master → Novice for a bot seat in the lobby. */
+	cycleOnlineBot(index: number) {
+		const online = this.online;
+		const seat = online?.seats[index];
+		if (online?.role !== 'host' || online.status !== 'lobby' || !seat?.bot) return;
+		const levels: Difficulty[] = ['novice', 'intermediate', 'master'];
+		const bot = levels[(levels.indexOf(seat.bot) + 1) % levels.length];
+		online.seats = online.seats.map((s, i) => (i === index ? { ...s, bot } : s));
+		this.broadcastLobby();
+	}
+
+	removeOnlineSeat(index: number) {
+		const online = this.online;
+		const seat = online?.seats[index];
+		if (!online || online.role !== 'host' || online.status !== 'lobby' || !seat || seat.host) return;
+		online.seats = online.seats.filter((_, i) => i !== index);
+		const peer = [...this.peerClient].find(([, c]) => c === seat.client)?.[0];
+		if (peer) this.room?.send({ t: 'closed' }, peer);
+		this.broadcastLobby();
+	}
+
+	/** Deals a new online game for everyone in the lobby (also used for "Play again"). */
+	startOnline(): string | null {
+		const online = this.online;
+		if (online?.role !== 'host') return null;
+		if (online.seats.length < 2) return 'Invite someone or add a bot first.';
+		const error = this.start(
+			online.seats.map((s) => s.name),
+			online.seats.map((s) => s.bot),
+			this.settings.rules,
+			true,
+			null,
+			false
+		);
+		if (error) return error;
+		online.status = 'playing';
+		this.mapSeats();
+		this.syncFocus(true);
+		this.persist();
+		for (const [peer] of this.peerClient) this.syncGuest(peer);
+		return null;
+	}
+
+	/** Works out the host's seat and who's connected, from seat names (shuffling moves seats). */
+	private mapSeats() {
+		const online = this.online;
+		const view = this.view ?? this.engine?.view() ?? null;
+		if (!online || !view) return;
+		const host = online.seats.find((s) => s.host);
+		online.me = view.players.findIndex((p) => p.name === host?.name);
+		online.connected = view.players.map((p) => online.seats.find((s) => s.name === p.name)?.online ?? false);
+	}
+
+	private seatFor(client: string): PlayerId | null {
+		const seat = this.online?.seats.find((s) => s.client === client);
+		const index = seat && this.view ? this.view.players.findIndex((p) => p.name === seat.name) : -1;
+		return index >= 0 ? index : null;
+	}
+
+	private onHostMessage(m: Message, peer: string) {
+		const online = this.online;
+		if (!online || online.role !== 'host') return;
+		if (m.t === 'hello') {
+			const client = String(m.client).slice(0, 64);
+			const name = String(m.name ?? '').trim().slice(0, 14) || 'Guest';
+			let seat = online.seats.find((s) => s.client === client);
+			if (!seat && online.status !== 'lobby') {
+				// A guest whose app lost its id can take back their own empty seat by name.
+				seat = online.seats.find((s) => !s.online && !s.host && s.bot === null && s.name === name);
+				if (seat) seat.client = client;
+			}
+			if (!seat) {
+				if (online.status !== 'lobby') {
+					this.room?.send({ t: 'nope', message: 'That game has already started.' }, peer);
+					return;
+				}
+				if (online.seats.length >= 8) {
+					this.room?.send({ t: 'nope', message: 'That game is full.' }, peer);
+					return;
+				}
+				seat = { name: uniqueName(name, online.seats.map((s) => s.name)), bot: null, online: true, client };
+				online.seats = [...online.seats, seat];
+			}
+			seat.online = true;
+			this.peerClient.set(peer, client);
+			if (online.status === 'lobby') this.broadcastLobby();
+			else {
+				this.mapSeats();
+				this.syncGuest(peer);
+				this.sendConnected();
+			}
+			return;
+		}
+		if (m.t === 'act') {
+			const client = this.peerClient.get(peer);
+			const seat = client ? this.seatFor(client) : null;
+			if (seat === null || online.status !== 'playing') return;
+			if (m.action?.type === 'end_match') {
+				this.room?.send({ t: 'nope', message: `Only ${online.hostName} can end the game.` }, peer);
+				return;
+			}
+			if (m.action?.type === 'start_next_round') {
+				clearTimeout(this.overlayTimer);
+				this.overlay = 'none';
+			}
+			this.dispatch(seat, m.action, peer);
+		}
+	}
+
+	private onGuestGone(peer: string) {
+		const online = this.online;
+		const client = this.peerClient.get(peer);
+		this.peerClient.delete(peer);
+		if (!online || !client) return;
+		const seat = online.seats.find((s) => s.client === client);
+		if (!seat) return;
+		seat.online = false;
+		if (online.status === 'lobby') this.broadcastLobby();
+		else {
+			this.mapSeats();
+			this.sendConnected();
+		}
+	}
+
+	private broadcastLobby() {
+		if (this.online) this.room?.send({ t: 'lobby', seats: this.online.seats });
+	}
+
+	private sendConnected() {
+		const online = this.online;
+		if (online && this.view) this.room?.send({ t: 'update', view: this.view, events: [], connected: online.connected });
+	}
+
+	private syncGuest(peer: string) {
+		const client = this.peerClient.get(peer);
+		const seat = client ? this.seatFor(client) : null;
+		if (seat === null || !this.view || !this.online) return;
+		this.room?.send(
+			{
+				t: 'sync',
+				seat,
+				view: this.view,
+				log: this.log,
+				history: this.history,
+				connected: this.online.connected,
+				hostName: this.online.hostName
+			},
+			peer
+		);
+	}
+
+	/** Joins someone else's game by its four-letter code. */
+	joinOnline(code: string, name: string) {
+		const me = name.trim().slice(0, 14) || 'Guest';
+		this.saveSettings({ myName: me });
+		this.leaveOnline();
+		this.online = {
+			role: 'guest',
+			code,
+			status: 'connecting',
+			seats: [],
+			me: null,
+			connected: [],
+			hostName: ''
+		};
+		this.rejoin = { code, name: me };
+		write(GUEST_KEY, this.rejoin);
+		const hello = (peer: string) => this.room?.send({ t: 'hello', client: this.client, name: me }, peer);
+		this.room = openRoom(code, {
+			message: (m, peer) => this.onGuestMessage(m, peer),
+			join: hello,
+			leave: (peer) => {
+				if (peer !== this.hostPeer || !this.online) return;
+				this.hostPeer = null;
+				this.online.status = this.online.status === 'playing' ? 'away' : 'connecting';
+			}
+		});
+		this.screen = 'lobby';
+	}
+
+	private onGuestMessage(m: Message, peer: string) {
+		const online = this.online;
+		if (!online || online.role !== 'guest') return;
+		switch (m.t) {
+			case 'lobby':
+				this.hostPeer = peer;
+				online.seats = m.seats;
+				online.hostName = m.seats.find((s) => s.host)?.name ?? '';
+				online.status = 'lobby';
+				this.screen = 'lobby';
+				break;
+			case 'sync':
+				this.hostPeer = peer;
+				this.resetTransient();
+				this.pending = false;
+				online.me = m.seat;
+				online.connected = m.connected;
+				online.status = 'playing';
+				online.hostName = m.hostName;
+				this.view = m.view;
+				this.log = m.log;
+				this.history = m.history;
+				this.syncFocus(true);
+				{
+					const phase = m.view.phase.phase;
+					this.overlay = phase === 'match_over' ? 'match' : phase === 'round_over' ? 'round' : 'none';
+				}
+				this.screen = 'game';
+				break;
+			case 'update': {
+				if (peer !== this.hostPeer) return;
+				const before = this.view;
+				this.pending = false;
+				online.connected = m.connected;
+				online.status = 'playing';
+				this.view = m.view;
+				if (m.events.length) {
+					this.react(m.events, before);
+					const cleared = m.events.some((e) => e.type === 'column_cleared');
+					this.syncFocus(before?.phase.phase === 'round_over', cleared ? 1600 : 1100);
+				}
+				break;
+			}
+			case 'nope':
+				this.pending = false;
+				this.showToast(m.message, 'plain');
+				if (online.status === 'connecting') this.leaveOnline(true);
+				break;
+			case 'closed':
+				this.showToast(`${online.hostName || 'The host'} closed the game`, 'plain');
+				this.leaveOnline(true);
+				break;
+		}
+	}
+
+	private sendToHost(action: { type: string } & Record<string, unknown>): boolean {
+		if (!this.hostPeer) {
+			this.showToast(`Waiting for ${this.online?.hostName || 'the host'} to reconnect`, 'plain');
+			return false;
+		}
+		this.pending = true;
+		this.room?.send({ t: 'act', action: action as never }, this.hostPeer);
+		return true;
+	}
+
+	/** Leaves the online game. A host closes the room for everyone. `toHome` also shows the home screen. */
+	leaveOnline(toHome = false) {
+		const online = this.online;
+		if (online?.role === 'host') {
+			this.room?.send({ t: 'closed' });
+			this.engine = null;
+			write(SAVE_KEY, null);
+			this.hasSave = false;
+		}
+		if (online?.role === 'guest') {
+			write(GUEST_KEY, null);
+			this.rejoin = null;
+		}
+		this.room?.leave();
+		this.room = null;
+		this.hostPeer = null;
+		this.peerClient.clear();
+		this.online = null;
+		this.pending = false;
+		if (toHome) {
+			this.resetTransient();
+			this.view = null;
+			this.screen = 'home';
+		}
+	}
+
 	// ---- player intents ----
 
 	tapDeck() {
-		if (this.busy || this.botToMove !== null) return;
+		if (!this.canAct) return;
 		const phase = this.view?.phase;
 		if (phase?.phase !== 'turn' || phase.held) return;
 		this.dispatch(phase.player, { type: 'draw_from_deck' });
 	}
 
 	tapDiscard() {
-		if (this.busy || this.botToMove !== null) return;
+		if (!this.canAct) return;
 		const phase = this.view?.phase;
 		if (phase?.phase !== 'turn') return;
 		if (!phase.held) {
@@ -354,10 +749,9 @@ export class GameStore {
 
 	tapCell(player: PlayerId, row: number, col: number) {
 		const view = this.view;
-		if (!view || this.busy || this.isBot(player)) return;
+		if (!view || !this.canAct || player !== this.focus) return;
 		const phase = view.phase;
 		if (phase.phase === 'flip_to_start') {
-			if (player !== this.focus) return;
 			this.dispatch(player, { type: 'flip_to_start', row, col });
 			return;
 		}
@@ -402,12 +796,15 @@ export class GameStore {
 
 	// ---- plumbing ----
 
-	private dispatch(player: PlayerId, action: Action): boolean {
+	/** `from` is the guest peer that sent the move, when the host is applying it for them. */
+	private dispatch(player: PlayerId, action: Action, from?: string): boolean {
+		if (this.online?.role === 'guest') return this.sendToHost(action);
 		if (!this.engine) return false;
 		const before = this.view;
 		const result = this.engine.apply(player, action);
 		if (!result.ok) {
-			this.showToast(result.error.message, 'plain');
+			if (from) this.room?.send({ t: 'nope', message: result.error.message }, from);
+			else this.showToast(result.error.message, 'plain');
 			return false;
 		}
 		this.view = this.engine.view();
@@ -426,13 +823,16 @@ export class GameStore {
 		const fresh = before?.phase.phase === 'round_over';
 		this.syncFocus(fresh, cleared ? 1600 : 1100);
 		this.persist();
+		if (this.online?.role === 'host' && this.view) {
+			this.room?.send({ t: 'update', view: this.view, events: result.events, connected: this.online.connected });
+		}
 		return true;
 	}
 
 	private syncFocus(immediate: boolean, pause = 1100) {
 		clearTimeout(this.focusTimer);
 		const view = this.view;
-		const next = view ? focusPlayer(view) : null;
+		const next = view ? this.nextFocus(view) : null;
 		const between = view?.phase.phase === 'round_over' || view?.phase.phase === 'match_over';
 		if (!immediate && next === null && between) {
 			// Keep the last player's grid up so the final reveal plays before the recap covers it.
@@ -451,6 +851,13 @@ export class GameStore {
 			this.busy = false;
 			this.scheduleBot();
 		}, pause);
+	}
+
+	private nextFocus(view: GameView): PlayerId | null {
+		const me = this.online?.me ?? null;
+		// Online, everyone flips their opening pair at once on their own device.
+		if (me !== null && view.phase.phase === 'flip_to_start' && faceUpCount(view.players[me].grid) < 2) return me;
+		return focusPlayer(view);
 	}
 
 	/** If a bot is up, let it "think" for a moment, then play its move. */
@@ -478,13 +885,18 @@ export class GameStore {
 		// Buzz for the people holding the device, not for every bot move.
 		const actor =
 			before?.phase.phase === 'turn' ? before.phase.player : before?.phase.phase === 'flip_to_start' ? this.focus : null;
-		const byHuman = !this.isBot(actor);
+		const me = this.online?.me ?? null;
+		// Online, only this device's own moves buzz it.
+		const byHuman = this.online ? actor === me : !this.isBot(actor);
 		const held = before?.phase.phase === 'turn' ? before.phase.held : null;
 		for (const e of events) {
 			switch (e.type) {
 				case 'round_started':
 					this.log = [];
 					this.mode = 'swap';
+					// Someone else may have dealt; their recap closes everywhere.
+					clearTimeout(this.overlayTimer);
+					this.overlay = 'none';
 					break;
 				case 'card_flipped':
 					sfx.flip();
@@ -500,8 +912,15 @@ export class GameStore {
 				case 'turn_started':
 					this.mode = 'swap';
 					sfx.turn();
-					// After bots have played, nudge the human whose turn it now is.
-					if (!byHuman && !this.isBot(e.player)) haptics.yourTurn();
+					if (this.online) {
+						if (e.player === me && actor !== me) {
+							haptics.yourTurn();
+							if (document.hidden) document.title = 'Your turn · Strato';
+						}
+					} else if (!byHuman && !this.isBot(e.player)) {
+						// After bots have played, nudge the human whose turn it now is.
+						haptics.yourTurn();
+					}
 					break;
 				case 'drew_from_deck':
 					sfx.slide();
@@ -545,7 +964,7 @@ export class GameStore {
 					setTimeout(() => (this.clearing = this.clearing.filter((c) => c.id !== id)), 1700);
 					sfx.columnClear();
 					haptics.columnClear();
-					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player));
+					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player, me));
 					this.showToast(`${this.name(e.player)} cleared ${e.value}s`, 'coral');
 					this.note(`${this.name(e.player)} cleared a column of ${e.value}s`);
 					break;
@@ -568,7 +987,7 @@ export class GameStore {
 					break;
 				case 'round_ended': {
 					this.history = [...this.history, e.result];
-					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result));
+					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result, me));
 					const r = e.result;
 					if (r.doubled && r.finisher !== null) {
 						this.note(
@@ -610,7 +1029,7 @@ export class GameStore {
 	private finishMatch() {
 		const view = this.view;
 		if (!view) return;
-		let next = recordMatch(this.stats, view);
+		let next = recordMatch(this.stats, view, this.online?.me ?? null);
 		if (this.daily) {
 			const me = view.players.find((p) => p.bot === null);
 			if (me) next = recordDaily(next, this.daily, { score: me.total, won: view.winners.includes(me.id) });
@@ -640,7 +1059,9 @@ export class GameStore {
 			history: this.history,
 			log: this.log,
 			setup: this.setup,
-			daily: this.daily
+			daily: this.daily,
+			online:
+				this.online?.role === 'host' ? { code: this.online.code, seats: this.online.seats } : null
 		});
 		this.hasSave = stored && this.view?.phase.phase !== 'match_over';
 	}

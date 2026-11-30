@@ -6,13 +6,16 @@
 		view: GameView;
 		/** The daily deal's date, when this was one. */
 		daily?: string | null;
+		/** Online guests can't restart; this names the host they're waiting for. */
+		waitingFor?: string | null;
+		online?: boolean;
 		/** Win streaks by player name, shown under the standings. */
 		streaks?: Record<string, number>;
 		onagain: () => void;
 		onhome: () => void;
 	}
 
-	let { view, daily = null, streaks = {}, onagain, onhome }: Props = $props();
+	let { view, daily = null, waitingFor = null, online = false, streaks = {}, onagain, onhome }: Props = $props();
 	let shared = $state(false);
 
 	const me = $derived(view.players.find((p) => p.bot === null) ?? null);
@@ -102,8 +105,12 @@
 			{#if daily && me}
 				<button type="button" class="btn btn-sky" onclick={share}>{shared ? 'Shared!' : 'Share'}</button>
 			{/if}
-			<button bind:this={primary} type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
-			<button type="button" class="btn btn-navy" onclick={onhome}>{daily ? 'Home' : 'New players'}</button>
+			{#if waitingFor}
+				<p class="waiting">Waiting for {waitingFor} to start the next game</p>
+			{:else}
+				<button bind:this={primary} type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
+			{/if}
+			<button type="button" class="btn btn-navy" onclick={onhome}>{daily ? 'Home' : online ? 'Leave' : 'New players'}</button>
 		</div>
 	</div>
 </div>
@@ -206,6 +213,13 @@
 		font-size: 12px;
 		font-weight: 700;
 		color: var(--amber);
+	}
+
+	.waiting {
+		flex-basis: 100%;
+		margin: 0;
+		color: var(--soft);
+		font-size: 14px;
 	}
 
 	.rank {

@@ -50,6 +50,25 @@ Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg
 
 `src/lib/audio/haptics.ts` vibrates for your own flips and swaps, column clears, the last round, your turn coming round after bots, mistakes, and wins. It can be switched off in the menu. iOS Safari has no Vibration API, so there it does nothing.
 
+### Online play
+
+One phone hosts and runs the engine. Everyone else is a guest: their device sends moves and shows the view the host sends back.
+
+- **Connecting** (`src/lib/net/room.ts`, a thin wrapper over [Trystero](https://github.com/dmotz/trystero)): devices find each other through public Nostr relays, then talk directly over encrypted WebRTC. The room name and password come from a four-letter code with no look-alike characters, and invite links are `…/strato/?join=CODE`. Rooms are cached per code because Trystero allows only one join per room name per page.
+- **Messages** (`src/lib/net/protocol.ts`): a guest sends `hello` (a stable device id and a name) and `act` (a move). The host sends:
+  - `lobby`: the seats before the game starts.
+  - `sync`: the full view, log and history, sent when a guest joins or rejoins.
+  - `update`: the new view plus the events, after every move. Guests run the same event handling as the host, so sounds, card flights, toasts and history all match.
+  - `nope`: a rejected move, with the engine's message.
+  - `closed`: the host has left.
+- **Seats:** the host decides which seat a message is for, from which device sent it; a guest can never act for anyone else. Only the host can end the game. Anyone can deal the next round. Bots run on the host and flip their opening pair straight away.
+- **Reconnecting:**
+  - **Host:** the host's saved game remembers the room code. After a reload, Continue reopens the same room, and guests, who show "Waiting for … to reconnect", pick it up on their own.
+  - **Guest:** a guest's device remembers the code and their name, and Home offers Rejoin. A guest whose device id was lost can reclaim an empty seat by name.
+- **On screen:** each device shows whoever's turn it is, and its own grid when it's that device's turn or when it still has to flip its opening pair. Stats record only the device's own seat.
+
+Not covered: the game lives on the host's phone, so it pauses while the host's app is closed. Some strict networks (often mobile data) block direct WebRTC connections, and there's no relay server to fall back on.
+
 ### Stats and the daily deal
 
 `src/lib/game/stats.ts` holds pure functions over a small `StatsData` record, saved in `localStorage` under `strato:stats:v1` on this device only. For each human player name it tracks games, wins, the current and best win streak, rounds, best round, columns cleared, and wins against each bot level. Bot seats aren't tracked. The store records a round when it ends, a column when it's cleared, and the match when it's over.

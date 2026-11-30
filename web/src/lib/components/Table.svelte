@@ -14,7 +14,7 @@
 	import Scores from './Scores.svelte';
 	import Sheet from './Sheet.svelte';
 
-	let panel = $state<'none' | 'scores' | 'menu' | 'rules' | 'end' | 'peek'>('none');
+	let panel = $state<'none' | 'scores' | 'menu' | 'rules' | 'end' | 'leave' | 'peek'>('none');
 	let peekId = $state<PlayerId | null>(null);
 
 	const view = $derived(game.view!);
@@ -25,8 +25,11 @@
 	const current = $derived(phase.phase === 'turn' ? phase.player : null);
 	/** A bot is playing the grid on screen; nothing is tappable for it. */
 	const botTurn = $derived(game.isBot(focus) && !game.busy);
+	const online = $derived(game.online);
+	/** This device's person can act on the grid on screen. */
+	const myMove = $derived(game.canAct);
 	const held = $derived(phase.phase === 'turn' && !game.busy ? phase.held : null);
-	const awaitingDraw = $derived(phase.phase === 'turn' && !held && !game.busy && !botTurn);
+	const awaitingDraw = $derived(phase.phase === 'turn' && !held && myMove);
 	/** Everyone else, starting with whoever plays next. */
 	const others = $derived(
 		focus === null
@@ -37,18 +40,27 @@
 
 	const prompt = $derived.by(() => {
 		if (!me) return '';
+		if (online?.status === 'away') return `Waiting for ${online.hostName} to reconnect…`;
 		if (botTurn) return `${me.name} is thinking…`;
 		if (game.busy) {
 			const next = game.view && focusPlayer(game.view);
 			return next !== null && next !== undefined ? `Next up: ${view.players[next].name}` : '';
 		}
+		if (online && !myMove) {
+			if (phase.phase === 'flip_to_start') return 'Waiting for everyone to flip two cards…';
+			if (phase.phase === 'turn') return `${me.name}'s turn`;
+			return '';
+		}
+		// Online the grid on screen is yours whenever you can act, so speak to you directly.
+		const who = online ? 'Your turn' : me.name;
 		if (phase.phase === 'flip_to_start') {
-			return `${me.name}, flip ${flipsLeft === 1 ? 'one more card' : 'two cards'}`;
+			const cards = flipsLeft === 1 ? 'one more card' : 'two cards';
+			return online ? `Flip ${cards}` : `${me.name}, flip ${cards}`;
 		}
 		if (awaitingDraw) {
 			return view.discard_top !== null
-				? `${me.name}, draw or take the ${view.discard_top}`
-				: `${me.name}, draw a card`;
+				? `${who}: draw or take the ${view.discard_top}`
+				: `${who}: draw a card`;
 		}
 		if (held) {
 			return game.mode === 'flip'
@@ -59,7 +71,7 @@
 	});
 
 	function isTarget(row: number, col: number): boolean {
-		if (!me || game.busy || botTurn) return false;
+		if (!me || !myMove) return false;
 		const cell = me.grid[row][col];
 		if (phase.phase === 'flip_to_start') return cell.kind === 'hidden' && flipsLeft > 0;
 		if (!held) return false;
@@ -185,6 +197,7 @@
 		<div class="brand">
 			<div class="mark logo" aria-hidden="true"></div>
 			<span class="round">Round {view.round}</span>
+			{#if online}<span class="room" title="Online game">{online.code}</span>{/if}
 			{#if view.finisher !== null}
 				<span class="last">Last round</span>
 			{/if}
@@ -225,7 +238,9 @@
 					<span class="avatar" style="background: {avatarColor(p.id)}">{initial(p.name)}</span>
 				</span>
 				<span class="seat-name">{p.name}</span>
-				{#if p.bot}<span class="bot-tag">bot</span>{/if}
+				{#if p.bot}<span class="bot-tag">bot</span>
+				{:else if online && online.me === p.id}<span class="bot-tag you">you</span>
+				{:else if online && !online.connected[p.id]}<span class="bot-tag away">away</span>{/if}
 				<span class="seat-total" class:active={p.id === current}>{p.total}</span>
 			</button>
 		{/each}
@@ -306,7 +321,7 @@
 		</div>
 
 		<div class="actions">
-			{#if held && !botTurn}
+			{#if held && myMove}
 				<button
 					type="button"
 					class="btn {game.mode === 'swap' ? 'btn-amber' : 'btn-navy'}"
@@ -387,20 +402,51 @@
 				</button>
 			{/if}
 			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
-			<button
-				type="button"
-				class="btn-ghost"
-				onclick={() => {
-					close();
-					game.home();
-				}}>Main menu</button
-			>
-			<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game now</button>
+			{#if online}
+				<button
+					type="button"
+					class="btn-ghost"
+					onclick={() => {
+						if (online.role === 'host') panel = 'leave';
+						else {
+							close();
+							game.leaveOnline(true);
+						}
+					}}>Leave game</button
+				>
+			{:else}
+				<button
+					type="button"
+					class="btn-ghost"
+					onclick={() => {
+						close();
+						game.home();
+					}}>Main menu</button
+				>
+			{/if}
+			{#if !online || online.role === 'host'}
+				<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game now</button>
+			{/if}
 		</div>
 	</Sheet>
 {:else if panel === 'rules'}
 	<Sheet title="How to play" onclose={close}>
 		<HowToPlay rules={view.rules} />
+	</Sheet>
+{:else if panel === 'leave'}
+	<Sheet title="Leave the game?" placement="center" onclose={close}>
+		<p class="confirm">Your phone is hosting, so leaving ends the game for everyone.</p>
+		<div class="confirm-actions">
+			<button
+				type="button"
+				class="btn btn-coral"
+				onclick={() => {
+					close();
+					game.leaveOnline(true);
+				}}>Leave</button
+			>
+			<button type="button" class="btn btn-navy" onclick={close}>Stay</button>
+		</div>
 	</Sheet>
 {:else if panel === 'end'}
 	<Sheet title="End the game now?" placement="center" onclose={close}>
@@ -436,8 +482,10 @@
 		{view}
 		daily={game.daily}
 		streaks={Object.fromEntries(Object.values(game.stats.players).map((p) => [p.name, p.streak]))}
+		waitingFor={online && online.role === 'guest' ? online.hostName : null}
+		online={online !== null}
 		onagain={() => game.playAgain()}
-		onhome={() => game.home()}
+		onhome={() => (online ? game.leaveOnline(true) : game.home())}
 	/>
 {/if}
 
@@ -627,6 +675,25 @@
 		text-transform: uppercase;
 		color: var(--violet);
 		line-height: 1;
+	}
+
+	.bot-tag.you {
+		color: var(--sky);
+	}
+
+	.bot-tag.away {
+		color: var(--coral);
+	}
+
+	.room {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 12px;
+		letter-spacing: 0.1em;
+		color: var(--sky);
+		border: 1px solid var(--sky);
+		padding: 2px 7px;
+		border-radius: 999px;
 	}
 
 	.bot-tag.inline {

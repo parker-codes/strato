@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Home from '../lib/components/Home.svelte';
+	import Lobby from '../lib/components/Lobby.svelte';
 	import Table from '../lib/components/Table.svelte';
 	import { game } from '../lib/game/store.svelte';
 
@@ -18,6 +19,8 @@
 	<p class="status">Shuffling…</p>
 {:else if game.screen === 'game' && game.view}
 	<Table />
+{:else if game.screen === 'lobby' && game.online}
+	<Lobby />
 {:else}
 	<Home />
 {/if}

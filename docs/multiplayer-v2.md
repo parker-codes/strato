@@ -1,6 +1,6 @@
 # Strato v2: remote play and bots
 
-Status: bots are built (see `strato/src/bot.rs` and `strato/tests/bots.rs`). Remote play is still a proposal; v1 is pass-and-play on one device.
+Status: bots and live online play are built. Online play is option B below (Trystero, with one phone hosting); see the Online play section of `docs/architecture.md`. Play by link (option A), for turns spread across a day, is not built yet.
 
 ## What v2 needs to do
 
