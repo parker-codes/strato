@@ -208,7 +208,7 @@
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-		<button type="submit" class="btn btn-amber deal">Deal cards</button>
+		<button type="submit" class="btn btn-amber deal">Start game</button>
 		<div class="modes">
 			<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
 				<span>Daily deal</span>
