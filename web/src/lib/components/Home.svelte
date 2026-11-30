@@ -171,6 +171,7 @@
 		{/if}
 
 		<div class="menu">
+			<div class="group">
 			{#if game.hasSave || game.rejoin}
 				<div class="continue">
 					{#if game.hasSave}
@@ -189,6 +190,8 @@
 			{/if}
 
 			<button type="button" class="btn btn-amber deal" onclick={openSetup}>Create game</button>
+			</div>
+			<div class="group">
 			<div class="modes">
 				<button type="button" class="btn btn-sky daily" onclick={() => (error = game.startDaily())}>
 					<span>Daily deal</span>
@@ -220,6 +223,7 @@
 			{#if ios && !game.installed}
 				<p class="ios-hint">Install: Share › Add to Home Screen</p>
 			{/if}
+			</div>
 		</div>
 	</main>
 {:else}
@@ -268,13 +272,29 @@
 				</div>
 			{/if}
 
-			<label class="toggle">
-				<input type="checkbox" bind:checked={shuffle} />
-				<span class="switch" aria-hidden="true"></span>
-				<span>Randomize seats</span>
-			</label>
-
-			<button type="button" class="btn-ghost options" onclick={() => (sheet = 'house')}>Game options</button>
+			<div class="settings-row">
+				<label class="toggle">
+					<input type="checkbox" bind:checked={shuffle} />
+					<span class="switch" aria-hidden="true"></span>
+					<span>Randomize seats</span>
+				</label>
+				<button type="button" class="icon-btn" aria-label="Game options" title="Game options" onclick={() => (sheet = 'house')}>
+					<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
+						><path
+							d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.9"
+						/><path
+							d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.4 7.4 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 2.6-1.5l2.4 1 2-3.4-2-1.6Z"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.9"
+							stroke-linejoin="round"
+						/></svg
+					>
+				</button>
+			</div>
 
 			<div class="start-bar">
 				{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -373,7 +393,7 @@
 		align-items: center;
 		/* `safe` keeps the top reachable when a short screen can't fit the form. */
 		justify-content: safe center;
-		gap: 18px;
+		gap: 40px;
 		padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
 		background:
 			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
@@ -443,10 +463,24 @@
 		gap: 6px;
 	}
 
+	/* Logo, then Continue/Create, then everything else, each set apart. */
 	.menu {
 		width: min(100%, 420px);
 		display: flex;
 		flex-direction: column;
+		gap: 32px;
+	}
+
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.settings-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
 		gap: 12px;
 	}
 
@@ -479,11 +513,6 @@
 	.setup-page .setup {
 		flex: 1;
 		padding-top: 8px;
-	}
-
-	.options {
-		align-self: flex-start;
-		padding: 0 16px;
 	}
 
 	.start-bar {
@@ -689,7 +718,11 @@
 
 	@media (max-height: 680px) {
 		.home {
-			gap: 10px;
+			gap: 24px;
+		}
+
+		.menu {
+			gap: 20px;
 		}
 
 		.setup {
