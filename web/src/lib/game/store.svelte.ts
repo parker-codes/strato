@@ -163,7 +163,8 @@ function cleanSettings(raw: unknown): Settings {
 		names: kept,
 		bots,
 		shuffleSeats: s.shuffleSeats !== false,
-		rules: { ...DEFAULT_RULES, ...(s.rules && typeof s.rules === 'object' ? s.rules : {}) },
+		// Only the classic deck is offered now; older saved settings may still say otherwise.
+		rules: { ...DEFAULT_RULES, ...(s.rules && typeof s.rules === 'object' ? s.rules : {}), deck: 'classic' },
 		myName: typeof s.myName === 'string' ? s.myName.slice(0, 14) : ''
 	};
 }

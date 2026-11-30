@@ -41,6 +41,8 @@
 	/** The player whose grid fills the bottom of the screen. */
 	const me = $derived(mainId !== null ? view.players[mainId] : null);
 	const current = $derived(phase.phase === 'turn' ? phase.player : null);
+	/** The one seat marked as moving: the turn's player, or whoever's opening flips are on screen. */
+	const ringId = $derived(current ?? focus);
 	/** A bot is playing the grid on screen; nothing is tappable for it. */
 	const botTurn = $derived(game.isBot(focus) && !game.busy);
 	const online = $derived(game.online);
@@ -416,7 +418,7 @@
 	<nav class="seats" aria-label="Players" style="--n: {n}">
 		{#each view.players as p (p.id)}
 			<button type="button" class="seat" data-player={p.id} onclick={() => peek(p.id)} aria-label="See {p.name}'s cards">
-				<span class="ring" class:turn={p.id === current || p.id === focus}>
+				<span class="ring" class:turn={p.id === ringId}>
 					<span class="avatar" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 				</span>
 				<span class="seat-name">{p.name}</span>
@@ -431,7 +433,7 @@
 	<!-- Wider screens: everyone else's grid, next player first. -->
 	<section class="opponents" aria-label="Other players">
 		{#each others as p (p.id)}
-			<div class="opp" class:next={p.id === focus}>
+			<div class="opp" class:next={p.id === ringId}>
 				<div class="opp-head">
 					<span class="avatar sm" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>

@@ -11,6 +11,7 @@
 	import Sheet from './Sheet.svelte';
 	import SeatRow from './SeatRow.svelte';
 	import AddSeat from './AddSeat.svelte';
+	import Select from './Select.svelte';
 	import { avatarColor } from '../game/logic';
 
 	/** You can drop to one seat while setting up; a game still needs two. */
@@ -319,19 +320,14 @@
 {#if sheet === 'house'}
 	<Sheet title="Game options" onclose={() => (sheet = 'none')}>
 		<div class="house">
-			<label class="field">
+			<div class="field">
 				<span>Play to</span>
-				<select bind:value={rules.target_score}>
-					{#each [50, 100, 150, 200] as t (t)}<option value={t}>{t} points</option>{/each}
-				</select>
-			</label>
-			<label class="field">
-				<span>Deck</span>
-				<select bind:value={rules.deck}>
-					<option value="classic">Classic</option>
-					<option value="uniform">Even (10 of each)</option>
-				</select>
-			</label>
+				<Select
+					label="Play to"
+					bind:value={rules.target_score}
+					options={[50, 100, 150, 200].map((t) => ({ value: t, label: `${t} points` }))}
+				/>
+			</div>
 			<label class="toggle">
 				<input type="checkbox" bind:checked={rules.clear_columns} />
 				<span class="switch" aria-hidden="true"></span>
@@ -393,7 +389,7 @@
 		align-items: center;
 		/* `safe` keeps the top reachable when a short screen can't fit the form. */
 		justify-content: safe center;
-		gap: 40px;
+		gap: 56px;
 		padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
 		background:
 			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
@@ -468,7 +464,7 @@
 		width: min(100%, 420px);
 		display: flex;
 		flex-direction: column;
-		gap: 32px;
+		gap: 44px;
 	}
 
 	.group {
@@ -523,7 +519,10 @@
 		flex-direction: column;
 		gap: 10px;
 		padding: 16px 0 max(16px, env(safe-area-inset-bottom));
-		background: linear-gradient(to top, var(--bg) 70%, rgba(11, 20, 38, 0));
+		/* Blurs rows scrolling beneath it; no fill, so it matches the page's gradient background. */
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+		mask-image: linear-gradient(to top, #000 calc(100% - 16px), transparent);
 	}
 
 	input[type='text'] {
@@ -718,11 +717,11 @@
 
 	@media (max-height: 680px) {
 		.home {
-			gap: 24px;
+			gap: 32px;
 		}
 
 		.menu {
-			gap: 20px;
+			gap: 28px;
 		}
 
 		.setup {
@@ -752,11 +751,4 @@
 		font-size: 15px;
 	}
 
-	select {
-		height: 44px;
-		border-radius: 12px;
-		border: 1px solid var(--line-2);
-		background: var(--bg);
-		padding: 0 10px;
-	}
 </style>
