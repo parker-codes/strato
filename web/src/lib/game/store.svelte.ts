@@ -15,9 +15,21 @@ import {
 	type Setup
 } from '../engine';
 import { focusPlayer, faceUpCount } from './logic';
+import {
+	EMPTY_STATS,
+	cleanStats,
+	dailySeed,
+	dateKey,
+	recordClear,
+	recordDaily,
+	recordMatch,
+	recordRound,
+	type StatsData
+} from './stats';
 
 const SAVE_KEY = 'strato:game:v1';
 const SETTINGS_KEY = 'strato:settings:v1';
+const STATS_KEY = 'strato:stats:v1';
 
 export interface Toast {
 	id: number;
@@ -50,6 +62,8 @@ export interface Settings {
 
 interface Saved {
 	game: string;
+	/** The daily deal's date, when this game is one. */
+	daily?: string | null;
 	history: RoundResult[];
 	log: string[];
 	setup: Setup;
@@ -120,6 +134,9 @@ export class GameStore {
 	overlay = $state<'none' | 'round' | 'match'>('none');
 	settings = $state<Settings>(DEFAULT_SETTINGS);
 	hasSave = $state(false);
+	stats = $state<StatsData>(EMPTY_STATS);
+	/** Date of the daily deal being played, or null for a regular game. */
+	daily = $state<string | null>(null);
 
 	/** Set by the table so it can animate cards; the store works without it. */
 	onMotion: ((motion: Motion) => void) | null = null;
@@ -154,6 +171,7 @@ export class GameStore {
 		this.settings = cleanSettings(read<unknown>(SETTINGS_KEY));
 		setMuted(this.settings.muted);
 		setHaptics(this.settings.haptics);
+		this.stats = cleanStats(read<unknown>(STATS_KEY));
 		this.watchInstall();
 		this.hasSave = read<Saved>(SAVE_KEY) !== null;
 		this.ready = true;
@@ -198,7 +216,8 @@ export class GameStore {
 		names: string[],
 		bots: (Difficulty | null)[],
 		rules: Rules,
-		shuffleSeats: boolean
+		shuffleSeats: boolean,
+		daily: string | null = null
 	): string | null {
 		if (bots.length && bots.every((b) => b !== null)) return 'Add at least one human player.';
 		const setup: Setup = {
@@ -206,11 +225,12 @@ export class GameStore {
 			bots,
 			rules,
 			shuffle_seats: shuffleSeats,
-			seed: Math.floor(Math.random() * 2 ** 32)
+			seed: daily ? dailySeed(daily) : Math.floor(Math.random() * 2 ** 32)
 		};
 		const engine = Engine.create(setup);
 		if (isEngineError(engine)) return engine.message;
-		this.saveSettings({ names, bots, rules, shuffleSeats });
+		if (!daily) this.saveSettings({ names, bots, rules, shuffleSeats });
+		this.daily = daily;
 		this.resetTransient();
 		this.engine = engine;
 		this.setup = setup;
@@ -237,6 +257,7 @@ export class GameStore {
 			this.engine = engine;
 			this.setup = saved.setup;
 			this.history = Array.isArray(saved.history) ? saved.history : [];
+			this.daily = typeof saved.daily === 'string' ? saved.daily : null;
 			this.log = Array.isArray(saved.log) ? saved.log : [];
 		}
 		this.resetTransient();
@@ -261,7 +282,29 @@ export class GameStore {
 		this.busy = false;
 	}
 
+	/** Today's deal: the same cards for everyone, one round against a Master and an Intermediate bot. */
+	startDaily(): string | null {
+		const me = this.settings.names.find((n) => n.trim())?.trim() || 'You';
+		const [master, intermediate] = ['Nova', 'Kai', 'Mira'].filter((n) => n !== me);
+		return this.start(
+			[me, master, intermediate],
+			[null, 'master', 'intermediate'],
+			DEFAULT_RULES,
+			false,
+			dateKey()
+		);
+	}
+
+	/** Today's finished daily result, if any. */
+	get todaysDaily() {
+		return this.stats.daily[dateKey()] ?? null;
+	}
+
 	playAgain() {
+		if (this.daily) {
+			this.startDaily();
+			return;
+		}
 		if (!this.setup) return;
 		this.start(this.setup.names, this.setup.bots ?? [], this.setup.rules, this.setup.shuffle_seats);
 	}
@@ -369,6 +412,14 @@ export class GameStore {
 		}
 		this.view = this.engine.view();
 		this.react(result.events, before);
+		if (this.daily && this.view.phase.phase === 'round_over') {
+			// The daily deal is a single round: close the match quietly so the recap leads to results.
+			const ended = this.engine.apply(0, { type: 'end_match' });
+			if (ended.ok) {
+				this.view = this.engine.view();
+				this.finishMatch();
+			}
+		}
 		// A column clear's pop runs about 1.4s; let it finish before the grid changes hands.
 		const cleared = result.events.some((e) => e.type === 'column_cleared');
 		// A fresh deal has nothing to watch land, so hand over straight away.
@@ -411,7 +462,10 @@ export class GameStore {
 		this.botTimer = setTimeout(
 			() => {
 				if (this.busy || this.botToMove !== bot || !this.engine) return;
-				const action = this.engine.botAction(bot, Math.floor(Math.random() * 2 ** 32));
+				const seed = this.daily
+					? (dailySeed(this.daily) + this.log.length * 7919) >>> 0
+					: Math.floor(Math.random() * 2 ** 32);
+				const action = this.engine.botAction(bot, seed);
 				// Never leave the table waiting on a bot that couldn't move; try again shortly.
 				if (!action || !this.dispatch(bot, action)) this.scheduleBot();
 			},
@@ -491,6 +545,7 @@ export class GameStore {
 					setTimeout(() => (this.clearing = this.clearing.filter((c) => c.id !== id)), 1700);
 					sfx.columnClear();
 					haptics.columnClear();
+					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player));
 					this.showToast(`${this.name(e.player)} cleared ${e.value}s`, 'coral');
 					this.note(`${this.name(e.player)} cleared a column of ${e.value}s`);
 					break;
@@ -513,6 +568,7 @@ export class GameStore {
 					break;
 				case 'round_ended': {
 					this.history = [...this.history, e.result];
+					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result));
 					const r = e.result;
 					if (r.doubled && r.finisher !== null) {
 						this.note(
@@ -523,6 +579,7 @@ export class GameStore {
 				}
 				case 'match_ended':
 					if (this.view?.ended_early) this.note('The game was ended early');
+					this.finishMatch();
 					break;
 			}
 		}
@@ -543,6 +600,22 @@ export class GameStore {
 				}
 			}, reveal);
 		}
+	}
+
+	private saveStats(next: StatsData) {
+		this.stats = next;
+		write(STATS_KEY, next);
+	}
+
+	private finishMatch() {
+		const view = this.view;
+		if (!view) return;
+		let next = recordMatch(this.stats, view);
+		if (this.daily) {
+			const me = view.players.find((p) => p.bot === null);
+			if (me) next = recordDaily(next, this.daily, { score: me.total, won: view.winners.includes(me.id) });
+		}
+		this.saveStats(next);
 	}
 
 	private emit(motion: Motion) {
@@ -566,7 +639,8 @@ export class GameStore {
 			game: this.engine.save(),
 			history: this.history,
 			log: this.log,
-			setup: this.setup
+			setup: this.setup,
+			daily: this.daily
 		});
 		this.hasSave = stored && this.view?.phase.phase !== 'match_over';
 	}

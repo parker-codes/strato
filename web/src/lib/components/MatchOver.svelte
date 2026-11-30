@@ -4,11 +4,32 @@
 
 	interface Props {
 		view: GameView;
+		/** The daily deal's date, when this was one. */
+		daily?: string | null;
+		/** Win streaks by player name, shown under the standings. */
+		streaks?: Record<string, number>;
 		onagain: () => void;
 		onhome: () => void;
 	}
 
-	let { view, onagain, onhome }: Props = $props();
+	let { view, daily = null, streaks = {}, onagain, onhome }: Props = $props();
+	let shared = $state(false);
+
+	const me = $derived(view.players.find((p) => p.bot === null) ?? null);
+
+	async function share() {
+		if (!me) return;
+		const others = view.players.filter((p) => p.id !== me.id).map((p) => p.name);
+		const won = view.winners.includes(me.id);
+		const text = `Strato daily deal ${daily}: I scored ${me.total} against ${others.join(' and ')}${won ? ' and won' : ''}. ${location.origin}${location.pathname}`;
+		try {
+			if (navigator.share) await navigator.share({ text });
+			else await navigator.clipboard.writeText(text);
+			shared = true;
+		} catch {
+			// The person closed the share sheet; nothing to do.
+		}
+	}
 
 	const winners = $derived(view.winners.map((id) => view.players[id]));
 	const title = $derived(
@@ -58,7 +79,11 @@
 		>
 		<h1 id="match-title">{title}</h1>
 		<p class="sub">
-			{view.ended_early ? 'Game ended early' : `After ${view.round} ${view.round === 1 ? 'round' : 'rounds'}`} · lowest total wins
+			{daily
+				? `Daily deal · ${daily}`
+				: view.ended_early
+					? 'Game ended early'
+					: `After ${view.round} ${view.round === 1 ? 'round' : 'rounds'}`} · lowest total wins
 		</p>
 		<ol class="totals">
 			{#each rows as row, i (row.id)}
@@ -68,11 +93,17 @@
 					<span class="nm">{row.name}</span>
 					<strong>{row.total}</strong>
 				</li>
+				{#if (streaks[row.name] ?? 0) >= 2}
+					<li class="streak-line">{row.name}: {streaks[row.name]} wins in a row</li>
+				{/if}
 			{/each}
 		</ol>
 		<div class="actions">
+			{#if daily && me}
+				<button type="button" class="btn btn-sky" onclick={share}>{shared ? 'Shared!' : 'Share'}</button>
+			{/if}
 			<button bind:this={primary} type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
-			<button type="button" class="btn btn-navy" onclick={onhome}>New players</button>
+			<button type="button" class="btn btn-navy" onclick={onhome}>{daily ? 'Home' : 'New players'}</button>
 		</div>
 	</div>
 </div>
@@ -169,6 +200,14 @@
 		color: var(--amber);
 	}
 
+	.totals li.streak-line {
+		display: block;
+		margin: -4px 0 2px 38px;
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--amber);
+	}
+
 	.rank {
 		font-family: var(--display);
 		font-weight: 800;
@@ -189,8 +228,16 @@
 
 	.actions {
 		display: flex;
-		gap: 10px;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 12px 10px;
+		width: 100%;
 		margin-top: 10px;
+	}
+
+	.actions .btn {
+		flex: 1 1 auto;
+		padding: 0 14px;
 	}
 
 	@keyframes fade {

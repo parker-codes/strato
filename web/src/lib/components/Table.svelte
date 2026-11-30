@@ -432,7 +432,13 @@
 {#if game.overlay === 'round' && view.last_round}
 	<RoundOver {view} result={view.last_round} onnext={() => game.nextRound()} />
 {:else if game.overlay === 'match'}
-	<MatchOver {view} onagain={() => game.playAgain()} onhome={() => game.home()} />
+	<MatchOver
+		{view}
+		daily={game.daily}
+		streaks={Object.fromEntries(Object.values(game.stats.players).map((p) => [p.name, p.streak]))}
+		onagain={() => game.playAgain()}
+		onhome={() => game.home()}
+	/>
 {/if}
 
 <style>
