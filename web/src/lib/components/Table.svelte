@@ -474,6 +474,7 @@
 						<div class="drop">
 							<Card
 								cell={{ kind: 'revealed', value: view.discard_top }}
+								corner={false}
 								width="var(--pw)"
 								target={awaitingDraw}
 								label={awaitingDraw
@@ -494,7 +495,13 @@
 				<div class="spot" bind:this={handEl} style:visibility={hideHand ? 'hidden' : null}>
 				{#if held}
 					{#key `${current}-${held.value}-${held.from}`}
-						<Card cell={{ kind: 'revealed', value: held.value }} width="var(--hw)" glow label="In hand: {held.value}" />
+						<Card
+							cell={{ kind: 'revealed', value: held.value }}
+							width="var(--hw)"
+							corner={false}
+							glow
+							label="In hand: {held.value}"
+						/>
 					{/key}
 				{:else}
 					<div class="hand-slot" aria-hidden="true"></div>
@@ -566,7 +573,7 @@
 		style="left: {f.from.left}px; top: {f.from.top}px"
 		use:flyTo={f}
 	>
-		<Card cell={{ kind: 'revealed', value: f.value }} width="{f.from.width}px" />
+		<Card cell={{ kind: 'revealed', value: f.value }} width="{f.from.width}px" corner={false} />
 	</div>
 {/each}
 
