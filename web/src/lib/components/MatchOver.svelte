@@ -114,7 +114,7 @@
 			{:else}
 				<button bind:this={primary} type="button" class="btn btn-amber" onclick={onagain}>Play again</button>
 			{/if}
-			<button type="button" class="btn btn-navy" onclick={onhome}>{daily ? 'Home' : online ? 'Leave' : 'New players'}</button>
+			<button type="button" class="btn btn-navy" onclick={onhome}>{online && !daily ? 'Leave' : 'Main menu'}</button>
 		</div>
 	</div>
 </div>
