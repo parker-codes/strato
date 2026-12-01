@@ -1,4 +1,4 @@
-//! Rules engine for Strato, a Skyjo-style card game.
+//! Rules engine for Strato, a Golf-style card game.
 //!
 //! [`Game`] is a pure state machine: feed it [`Action`]s with [`Game::apply`], get back [`Event`]s,
 //! and show players [`Game::view`]. All randomness comes from the seed, so games replay exactly.

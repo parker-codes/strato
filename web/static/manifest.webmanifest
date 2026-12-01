@@ -1,7 +1,7 @@
 {
 	"name": "Strato",
 	"short_name": "Strato",
-	"description": "A Skyjo-style card game. Pass the phone around or play against bots.",
+	"description": "A Golf-style card game. Pass the phone around or play against bots.",
 	"id": "./",
 	"start_url": "./",
 	"scope": "./",

@@ -1,6 +1,6 @@
 # Strato
 
-A Skyjo-style card game for the browser. Players try to keep the lowest total in a 3×4 grid of cards over several rounds; the match ends when someone reaches 100.
+A Golf-style card game for the browser. Players try to keep the lowest total in a 3×4 grid of cards over several rounds; the match ends when someone reaches 100.
 
 ## Layout
 
