@@ -7,16 +7,18 @@
 		backLabel?: string;
 		onback: () => void;
 		onsubmit?: () => void;
+		/** Off when this page replaces another setup page in place, like New game going online. */
+		slideIn?: boolean;
 		children: Snippet;
 		/** Pinned to the bottom of the screen: Start game and anything said about it. */
 		footer: Snippet;
 	}
 
-	let { title, backLabel = 'Back', onback, onsubmit, children, footer }: Props = $props();
+	let { title, backLabel = 'Back', onback, onsubmit, slideIn = true, children, footer }: Props = $props();
 </script>
 
 <!-- The page behind both a local New game and an online room, so the two never drift apart. -->
-<main class="setup-page" in:fly={{ x: 40, duration: 220 }}>
+<main class="setup-page" in:fly={{ x: 40, duration: slideIn ? 220 : 0 }}>
 	<header class="bar">
 		<button type="button" class="icon-btn" aria-label={backLabel} onclick={onback}>
 			<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"

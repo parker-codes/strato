@@ -56,10 +56,12 @@
 	});
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
-		if (online) return online.me ?? focus;
-		// Pass-and-play: the big grid moves between people, never to a bot.
-		if (focus !== null && !game.isBot(focus)) lastPerson = focus;
-		return lastPerson ?? view.players.find((p) => p.bot === null)?.id ?? focus;
+		// The big grid moves between the people holding this device, never to a bot or a remote player.
+		const here = (id: PlayerId | null): id is PlayerId =>
+			id !== null && (online ? online.mine.includes(id) : !game.isBot(id));
+		if (here(focus)) lastPerson = focus;
+		if (here(lastPerson)) return lastPerson;
+		return (online ? online.me : view.players.find((p) => p.bot === null)?.id) ?? focus;
 	});
 	// With every grid on screen the big one stays with this device's person; otherwise it follows the turn.
 	const mainId = $derived(layout.all ? home : focus);
@@ -448,7 +450,7 @@
 				</span>
 				<span class="seat-name">{p.name}</span>
 				{#if p.bot}<span class="bot-tag">bot</span>
-				{:else if online && online.me === p.id}<span class="bot-tag you">you</span>
+				{:else if online && online.mine.length === 1 && online.me === p.id}<span class="bot-tag you">you</span>
 				{:else if online && !online.connected[p.id]}<span class="bot-tag away">away</span>{/if}
 				<span class="seat-total" class:active={p.id === current}>{p.total}</span>
 			</button>

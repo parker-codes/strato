@@ -108,24 +108,20 @@
 
 	let confirmOnline = $state(false);
 
-	/** Online play is one person per phone: you host, bots come along, everyone else joins by code. */
+	/** Turns this setup into an online room: the first person hosts, everyone else here plays on this phone too. */
 	function goOnline(confirmed = false) {
 		error = null;
-		const named = seats.filter((s) => s.bot === null && s.name.trim()).map((s) => s.name.trim());
-		if (named.length > 1) {
-			error = 'Online games are one person per phone';
-			return;
-		}
 		// Hosting replaces the saved game, so check before throwing it away.
 		if (game.hasSave && !confirmed) {
 			confirmOnline = true;
 			return;
 		}
 		confirmOnline = false;
-		const seatBots = seats.flatMap((s, i) => (s.bot ? [{ name: filled[i], bot: s.bot }] : []));
+		const hostIndex = seats.findIndex((s) => s.bot === null);
+		const others = seats.flatMap((s, i) => (i === hostIndex ? [] : [{ name: filled[i], bot: s.bot }]));
 		game.saveSettings({ rules: { ...rules }, shuffleSeats: shuffle });
 		leaveSetupEntry();
-		game.hostOnline(named[0] || game.settings.myName || '', seatBots);
+		game.hostOnline(seats[hostIndex]?.name.trim() || game.settings.myName || '', others);
 	}
 
 	/** start: the menu; setup: players and options for a new game. */

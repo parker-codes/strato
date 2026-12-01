@@ -21,6 +21,8 @@
 		label: string;
 		onkind?: (kind: Kind) => void;
 		oninput?: () => void;
+		/** The finished name, once the field loses focus. */
+		onrename?: (name: string) => void;
 		onremove?: () => void;
 	}
 
@@ -36,6 +38,7 @@
 		label,
 		onkind,
 		oninput,
+		onrename,
 		onremove
 	}: Props = $props();
 
@@ -102,7 +105,7 @@
 	{/if}
 
 	{#if editable}
-		<input type="text" maxlength="14" autocomplete="off" aria-label="{label} name" {placeholder} bind:value={name} {oninput} />
+		<input type="text" maxlength="14" autocomplete="off" aria-label="{label} name" {placeholder} bind:value={name} {oninput} onchange={() => onrename?.(name)} />
 	{:else}
 		<span class="name">{name}</span>
 	{/if}

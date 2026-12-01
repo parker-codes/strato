@@ -65,7 +65,7 @@
 
 	function tag(seat: (typeof online.seats)[number]): string | undefined {
 		if (seat.host) return 'host';
-		if (seat.bot) return undefined;
+		if (seat.bot || seat.local) return undefined;
 		return seat.online ? 'here' : 'away';
 	}
 </script>
@@ -74,6 +74,7 @@
 	title={host ? 'Online game' : online.status === 'connecting' ? 'Joining…' : `${online.hostName}'s room`}
 	backLabel={host ? 'Cancel online game' : 'Leave room'}
 	onback={() => game.leaveOnline(true)}
+	slideIn={!host}
 	onsubmit={() => host && (error = game.startOnline())}
 >
 	<section class="room">
@@ -123,7 +124,9 @@
 						color={avatarColor(i)}
 						bot={seat.bot}
 						name={seat.name}
+						editable={host && seat.local}
 						label={seat.name}
+						onrename={(name) => game.renameOnlineLocal(i, name)}
 						tag={tag(seat)}
 						tagOff={!seat.online}
 						kinds={host && seat.bot ? LEVELS : undefined}
@@ -135,7 +138,12 @@
 		</div>
 		{#if host && online.seats.length < 8}
 			<div transition:slide={{ duration: 160 }}>
-				<AddSeat ononline={share} onlineLabel="Invite" onbot={(level) => game.addOnlineBot(level)} />
+				<AddSeat
+					onperson={() => game.addOnlineLocal()}
+					ononline={share}
+					onlineLabel="Invite"
+					onbot={(level) => game.addOnlineBot(level)}
+				/>
 			</div>
 		{/if}
 

@@ -66,6 +66,8 @@ export interface Online {
 	seats: LobbySeat[];
 	/** This device's seat in the game, once it has started. */
 	me: PlayerId | null;
+	/** Every seat played on this device: `me`, plus the host's local people. */
+	mine: PlayerId[];
 	/** Whether each game seat's device is connected (bots and the host always are). */
 	connected: boolean[];
 	hostName: string;
@@ -233,7 +235,7 @@ export class GameStore {
 	/** Whether the person holding this device may act on the grid on screen right now. */
 	get canAct(): boolean {
 		if (this.busy || this.dealing || this.pending || this.focus === null) return false;
-		if (this.online) return this.online.status === 'playing' && this.focus === this.online.me;
+		if (this.online) return this.online.status === 'playing' && this.online.mine.includes(this.focus);
 		return !this.isBot(this.focus);
 	}
 
@@ -489,8 +491,8 @@ export class GameStore {
 		});
 	}
 
-	/** Opens a room with this device as host; `bots` fill seats straight away. */
-	async hostOnline(name: string, bots: { name: string; bot: Difficulty }[] = []) {
+	/** Opens a room with this device as host; `others` fill seats straight away (bot null: a person sharing this device). */
+	async hostOnline(name: string, others: { name: string; bot: Difficulty | null }[] = []) {
 		const me = name.trim().slice(0, 14) || 'Host';
 		this.saveSettings({ myName: me });
 		this.leaveOnline();
@@ -499,8 +501,9 @@ export class GameStore {
 		write(SAVE_KEY, null);
 		const code = newRoomCode();
 		const seats: LobbySeat[] = [{ name: me, bot: null, host: true, online: true, key: this.myKey }];
-		for (const b of bots.slice(0, 7)) {
-			seats.push({ name: uniqueName(b.name, seats.map((s) => s.name)), bot: b.bot, online: true });
+		for (const o of others.slice(0, 7)) {
+			const name = uniqueName(o.name, seats.map((s) => s.name));
+			seats.push({ name, bot: o.bot, online: true, ...(o.bot === null && { local: true }) });
 		}
 		this.online = {
 			role: 'host',
@@ -508,6 +511,7 @@ export class GameStore {
 			status: 'lobby',
 			seats,
 			me: null,
+			mine: [],
 			connected: [],
 			hostName: me,
 			epoch: 0
@@ -523,8 +527,9 @@ export class GameStore {
 			role: 'host',
 			code,
 			status: 'playing',
-			seats: seats.map((s) => ({ ...s, online: s.host === true || s.bot !== null || s.standIn === true })),
+			seats: seats.map((s) => ({ ...s, online: s.host === true || s.local === true || s.bot !== null || s.standIn === true })),
 			me: null,
+			mine: [],
 			connected: [],
 			hostName: host?.name ?? 'Host',
 			epoch
@@ -612,6 +617,26 @@ export class GameStore {
 	}
 
 	/** Changes a bot seat's level in the lobby. */
+	/** Host: another person who'll play on this device. */
+	addOnlineLocal() {
+		const online = this.online;
+		if (online?.role !== 'host' || online.status !== 'lobby' || online.seats.length >= 8) return;
+		const name = uniqueName(`Player ${online.seats.length + 1}`, online.seats.map((s) => s.name));
+		online.seats = [...online.seats, { name, bot: null, online: true, local: true }];
+		this.broadcastLobby();
+	}
+
+	/** Host: renames a local person. Seats are matched by name, so names stay unique. */
+	renameOnlineLocal(index: number, name: string) {
+		const online = this.online;
+		const seat = online?.seats[index];
+		if (online?.role !== 'host' || online.status !== 'lobby' || !seat?.local) return;
+		const others = online.seats.filter((_, i) => i !== index).map((s) => s.name);
+		const next = uniqueName(name.trim().slice(0, 14) || `Player ${index + 1}`, others);
+		online.seats = online.seats.map((s, i) => (i === index ? { ...s, name: next } : s));
+		this.broadcastLobby();
+	}
+
 	setOnlineBot(index: number, bot: Difficulty) {
 		const online = this.online;
 		const seat = online?.seats[index];
@@ -683,6 +708,9 @@ export class GameStore {
 		if (!online || !view) return;
 		const host = online.seats.find((s) => s.host);
 		online.me = view.players.findIndex((p) => p.name === host?.name);
+		online.mine = view.players.flatMap((p) =>
+			online.seats.some((s) => s.name === p.name && (s.host || s.local) && s.bot === null && !s.standIn) ? [p.id] : []
+		);
 		online.connected = view.players.map((p) => {
 			const seat = online.seats.find((s) => s.name === p.name);
 			return !!seat && (seat.online || seat.bot !== null || seat.standIn === true);
@@ -830,6 +858,7 @@ export class GameStore {
 			status: 'connecting',
 			seats: [],
 			me: null,
+			mine: [],
 			connected: [],
 			hostName: '',
 			epoch: 0
@@ -899,6 +928,7 @@ export class GameStore {
 				this.backup = m.backup;
 				online.seats = m.seats;
 				online.me = m.seat;
+				online.mine = [m.seat];
 				online.connected = m.connected;
 				online.status = 'playing';
 				online.hostName = m.hostName;
@@ -978,8 +1008,10 @@ export class GameStore {
 		}
 		online.seats = online.seats.map((s) => ({
 			...s,
-			online: s.name === me ? true : s.host ? false : s.online,
-			host: s.name === me
+			online: s.name === me ? true : s.host || s.local ? false : s.online,
+			host: s.name === me,
+			// They were on the old host's device; a stand-in bot can play for them from here.
+			local: false
 		}));
 		online.role = 'host';
 		online.epoch += 1;
@@ -1212,9 +1244,9 @@ export class GameStore {
 	}
 
 	private nextFocus(view: GameView): PlayerId | null {
-		const me = this.online?.me ?? null;
-		// Online, everyone flips their opening pair at once on their own device.
-		if (me !== null && view.phase.phase === 'flip_to_start' && faceUpCount(view.players[me].grid) < 2) return me;
+		// Online, every device flips its own opening pairs at once, one person at a time on a shared device.
+		const waiting = this.online?.mine.find((id) => faceUpCount(view.players[id].grid) < 2);
+		if (view.phase.phase === 'flip_to_start' && waiting !== undefined) return waiting;
 		return focusPlayer(view);
 	}
 
@@ -1243,9 +1275,8 @@ export class GameStore {
 		// Buzz for the people holding the device, not for every bot move.
 		const actor =
 			before?.phase.phase === 'turn' ? before.phase.player : before?.phase.phase === 'flip_to_start' ? this.focus : null;
-		const me = this.online?.me ?? null;
 		// Online, only this device's own moves buzz it.
-		const byHuman = this.online ? actor === me : !this.isBot(actor);
+		const byHuman = this.online ? actor !== null && this.online.mine.includes(actor) : !this.isBot(actor);
 		const held = before?.phase.phase === 'turn' ? before.phase.held : null;
 		for (const e of events) {
 			switch (e.type) {
@@ -1271,7 +1302,7 @@ export class GameStore {
 				case 'turn_started':
 					this.mode = 'swap';
 					// Only a turn for someone holding this device chimes; bots' and remote players' turns stay quiet.
-					if (this.online ? e.player === me : !this.isBot(e.player)) {
+					if (this.online ? this.online.mine.includes(e.player) : !this.isBot(e.player)) {
 						sfx.yourTurn();
 						haptics.yourTurn();
 						if (this.online && document.hidden) document.title = 'Your turn · Strato';
@@ -1320,7 +1351,7 @@ export class GameStore {
 					setTimeout(() => (this.clearing = this.clearing.filter((c) => c.id !== id)), 1700);
 					sfx.columnClear();
 					haptics.columnClear();
-					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player, me));
+					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player, this.online?.me ?? null));
 					this.showToast(`${this.name(e.player)} cleared ${e.value}s`, 'coral');
 					this.note(`${this.name(e.player)} cleared a column of ${e.value}s`);
 					break;
@@ -1343,7 +1374,7 @@ export class GameStore {
 					break;
 				case 'round_ended': {
 					this.history = [...this.history, e.result];
-					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result, me));
+					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result, this.online?.me ?? null));
 					const r = e.result;
 					if (r.doubled && r.finisher !== null) {
 						this.note(
