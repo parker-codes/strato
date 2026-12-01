@@ -647,7 +647,7 @@ export class GameStore {
 			online.seats.map((s) => s.name),
 			online.seats.map((s) => s.bot ?? (s.standIn ? 'intermediate' : null)),
 			this.settings.rules,
-			true,
+			this.settings.shuffleSeats,
 			null,
 			false
 		);
@@ -1270,15 +1270,11 @@ export class GameStore {
 					break;
 				case 'turn_started':
 					this.mode = 'swap';
-					sfx.turn();
-					if (this.online) {
-						if (e.player === me && actor !== me) {
-							haptics.yourTurn();
-							if (document.hidden) document.title = 'Your turn · Strato';
-						}
-					} else if (!byHuman && !this.isBot(e.player)) {
-						// After bots have played, nudge the human whose turn it now is.
+					// Only a turn for someone holding this device chimes; bots' and remote players' turns stay quiet.
+					if (this.online ? e.player === me : !this.isBot(e.player)) {
+						sfx.yourTurn();
 						haptics.yourTurn();
+						if (this.online && document.hidden) document.title = 'Your turn · Strato';
 					}
 					break;
 				case 'drew_from_deck':

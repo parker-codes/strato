@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { slide } from 'svelte/transition';
 	import { renderSVG } from 'uqr';
@@ -9,6 +10,8 @@
 	import AddSeat from './AddSeat.svelte';
 	import RulesSheet from './RulesSheet.svelte';
 	import SeatRow from './SeatRow.svelte';
+	import SetupOptions from './SetupOptions.svelte';
+	import SetupShell from './SetupShell.svelte';
 
 	const online = $derived(game.online!);
 	const host = $derived(online.role === 'host');
@@ -21,6 +24,14 @@
 	let slow = $state(false);
 	let showRules = $state(false);
 	let showQr = $state(false);
+	// The host sets seats and rules here, exactly as on a local New game; startOnline reads them from settings.
+	let shuffle = $state(game.settings.shuffleSeats);
+	let rules = $state({ ...game.settings.rules });
+	$effect(() => {
+		const next = { shuffleSeats: shuffle, rules: { ...rules } };
+		// Saving reads settings too; untracked, so it can't re-trigger this effect.
+		if (host) untrack(() => game.saveSettings(next));
+	});
 
 	$effect(() => {
 		// If the host isn't found quickly, say what usually fixes it.
@@ -59,12 +70,12 @@
 	}
 </script>
 
-<main class="lobby">
-	<div class="lockup">
-		<div class="mark big" aria-hidden="true"></div>
-		<h1>STRATO</h1>
-	</div>
-
+<SetupShell
+	title={host ? 'Online game' : online.status === 'connecting' ? 'Joining…' : `${online.hostName}'s room`}
+	backLabel={host ? 'Cancel online game' : 'Leave room'}
+	onback={() => game.leaveOnline(true)}
+	onsubmit={() => host && (error = game.startOnline())}
+>
 	<section class="room">
 		{#if host}
 			<button type="button" class="qr" aria-label="Show QR code" onclick={() => (showQr = true)}>
@@ -72,7 +83,7 @@
 			</button>
 		{/if}
 		<div class="room-info">
-			<span class="label">{host ? 'Your room' : online.status === 'connecting' ? 'Joining' : `${online.hostName}'s room`}</span>
+			<span class="label">{host ? 'Room code' : 'Room'}</span>
 			<span class="code">{online.code}</span>
 		</div>
 		{#if host}
@@ -101,62 +112,52 @@
 	{#if online.status === 'connecting'}
 		<p class="note">{slow ? "Can't find this room. Check the code with the host." : 'Connecting…'}</p>
 	{:else}
-		<div class="setup">
-			<div class="row-head">
-				<h2>Players</h2>
-				<span class="count">{online.seats.length}/8</span>
-			</div>
-			<div class="players">
-				{#each online.seats as seat, i (seat.key ?? seat.name)}
-					<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
-						<SeatRow
-							color={avatarColor(i)}
-							bot={seat.bot}
-							name={seat.name}
-							label={seat.name}
-							tag={tag(seat)}
-							tagOff={!seat.online}
-							kinds={host && seat.bot ? LEVELS : undefined}
-							onkind={(k) => k && game.setOnlineBot(i, k)}
-							onremove={host && !seat.host ? () => game.removeOnlineSeat(i) : undefined}
-						/>
-					</div>
-				{/each}
-			</div>
-			{#if host && online.seats.length < 8}
-				<div transition:slide={{ duration: 160 }}>
-					<AddSeat ononline={share} onlineLabel="Invite" onbot={(level) => game.addOnlineBot(level)} />
-				</div>
-			{/if}
-
-			{#if host}
-				<p class="note">You're hosting. Keep Strato open until the game ends.</p>
-			{/if}
-
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
-
-			{#if host}
-				<button
-					type="button"
-					class="btn btn-amber start"
-					disabled={online.seats.length < 2}
-					onclick={() => (error = game.startOnline())}
-				>
-					{online.seats.length < 2 ? 'Waiting for players' : 'Start game'}
-				</button>
-			{:else}
-				<p class="note">Waiting for {online.hostName}…</p>
-			{/if}
+		<div class="row-head">
+			<h2>Players</h2>
+			<span class="count">{online.seats.length}/8</span>
 		</div>
+		<div class="players">
+			{#each online.seats as seat, i (seat.key ?? seat.name)}
+				<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
+					<SeatRow
+						color={avatarColor(i)}
+						bot={seat.bot}
+						name={seat.name}
+						label={seat.name}
+						tag={tag(seat)}
+						tagOff={!seat.online}
+						kinds={host && seat.bot ? LEVELS : undefined}
+						onkind={(k) => k && game.setOnlineBot(i, k)}
+						onremove={host && !seat.host ? () => game.removeOnlineSeat(i) : undefined}
+					/>
+				</div>
+			{/each}
+		</div>
+		{#if host && online.seats.length < 8}
+			<div transition:slide={{ duration: 160 }}>
+				<AddSeat ononline={share} onlineLabel="Invite" onbot={(level) => game.addOnlineBot(level)} />
+			</div>
+		{/if}
+
+		{#if host}
+			<SetupOptions bind:shuffle bind:rules />
+		{:else}
+			<button type="button" class="btn-ghost rules-link" onclick={() => (showRules = true)}>How to play</button>
+		{/if}
 	{/if}
 
-	<div class="links">
-		<button type="button" class="btn-ghost" onclick={() => (showRules = true)}>How to play</button>
-		<button type="button" class="btn-ghost" onclick={() => game.leaveOnline(true)}>
-			{host ? 'Cancel' : 'Leave'}
-		</button>
-	</div>
-</main>
+	{#snippet footer()}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if host && online.status !== 'connecting'}
+			<p class="note">You're hosting. Keep Strato open until the game ends.</p>
+			<button type="submit" class="btn btn-amber start" disabled={online.seats.length < 2}>
+				{online.seats.length < 2 ? 'Waiting for players' : 'Start game'}
+			</button>
+		{:else if online.status !== 'connecting'}
+			<p class="note">Waiting for {online.hostName} to start…</p>
+		{/if}
+	{/snippet}
+</SetupShell>
 
 {#if showQr && host}
 	<button type="button" class="qr-big" aria-label="Hide QR code" onclick={() => (showQr = false)}>
@@ -169,59 +170,11 @@
 {/if}
 
 <style>
-	.lobby {
-		height: 100dvh;
-		overflow-y: auto;
-		scrollbar-width: none;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: safe center;
-		gap: 14px;
-		padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-		background:
-			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
-			var(--bg);
-	}
-
-	/* The seat list gives up height first, scrolling inside itself, so the page never scrolls. */
-	.lobby > :not(.setup),
-	.setup > :not(.players) {
-		flex-shrink: 0;
-	}
-
-	.lockup {
-		display: flex;
-		align-items: center;
-		gap: 14px;
-	}
-
-	.big {
-		width: clamp(44px, 12vw, 64px);
-		aspect-ratio: 1;
-		border-radius: 16px;
-		box-shadow: 0 5px 0 #060d1c;
-	}
-
-	h1 {
-		margin: 0;
-		font-family: var(--display);
-		font-weight: 800;
-		font-size: clamp(40px, 12vw, 64px);
-		letter-spacing: 0.06em;
-	}
-
 	h2 {
 		margin: 0;
 		font-family: var(--display);
 		font-weight: 800;
 		font-size: 20px;
-	}
-
-	.room,
-	.setup,
-	.links {
-		width: min(100%, 420px);
 	}
 
 	.room {
@@ -294,12 +247,6 @@
 		justify-content: center;
 	}
 
-	.setup {
-		min-height: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
 
 	.row-head {
 		display: flex;
@@ -313,10 +260,6 @@
 	}
 
 	.players {
-		flex: 0 1 auto;
-		min-height: 104px;
-		overflow-y: auto;
-		scrollbar-width: none;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -329,6 +272,11 @@
 		text-align: center;
 	}
 
+	.rules-link {
+		align-self: center;
+		padding: 0 16px;
+	}
+
 	.start {
 		height: 58px;
 		font-size: 18px;
@@ -339,16 +287,6 @@
 		color: var(--coral);
 		font-size: 14px;
 		text-align: center;
-	}
-
-	.links {
-		display: flex;
-		gap: 8px;
-	}
-
-	.links .btn-ghost {
-		flex: 1;
-		font-size: 13px;
 	}
 
 	.qr-big {
@@ -373,21 +311,4 @@
 		}
 	}
 
-	@media (max-height: 680px) {
-		.lobby {
-			gap: 10px;
-		}
-
-		.setup {
-			gap: 9px;
-		}
-
-		h1 {
-			font-size: 40px;
-		}
-
-		.big {
-			width: 40px;
-		}
-	}
 </style>

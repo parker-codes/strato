@@ -107,8 +107,10 @@ export const sfx = {
 	columnClear() {
 		[587, 740, 880].forEach((f, i) => blip(f, f, 0.22, 'sine', 0.62 + i * 0.13, 0.12));
 	},
-	turn() {
-		blip(660, 660, 0.15, 'sine', 0, 0.04);
+	/** Two bright notes; haptics.yourTurn buzzes on the same beats. */
+	yourTurn() {
+		blip(784, 784, 0.14, 'sine', 0, 0.09);
+		blip(1175, 1175, 0.2, 'sine', 0.12, 0.08);
 	},
 	/** Two rising horn notes under the last-round banner. */
 	lastRound() {

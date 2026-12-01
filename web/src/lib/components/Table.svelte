@@ -376,15 +376,14 @@
 		<div class="brand">
 			<div class="mark logo" aria-hidden="true"></div>
 			<span class="round">Round {view.round}</span>
-			{#if online}<span class="room" title="Online game">{online.code}</span>{/if}
 			{#if view.finisher !== null}
 				<span class="last">Last round</span>
 			{/if}
 		</div>
 		<div class="chips" aria-label="Total scores">
 			{#each view.players as p (p.id)}
-				<span class="chip" class:active={p.id === current}>
-					<span class="dot" style="background: {avatarColor(p.id)}"></span>{p.name}
+				<span class="chip" class:active={p.id === current} title={p.name}>
+					<span class="dot" style="background: {avatarColor(p.id)}"></span><span class="chip-name">{p.name}</span>
 					<strong>{p.total}</strong>
 				</span>
 			{/each}
@@ -774,6 +773,20 @@
 		background: var(--surface);
 		border: 1px solid var(--line);
 		white-space: nowrap;
+		/* Crowded tables shrink names to an ellipsis; the dot and score always stay whole. */
+		flex: 0 1 auto;
+		min-width: 0;
+	}
+
+	.chip-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.chip .dot,
+	.chip strong {
+		flex-shrink: 0;
 	}
 
 	.chip.active {
@@ -891,17 +904,6 @@
 		color: var(--coral);
 	}
 
-	.room {
-		font-family: var(--display);
-		font-weight: 800;
-		font-size: 12px;
-		letter-spacing: 0.1em;
-		color: var(--sky);
-		border: 1px solid var(--sky);
-		padding: 2px 7px;
-		border-radius: 999px;
-	}
-
 	.bot-tag.inline {
 		margin-left: 6px;
 	}
@@ -987,6 +989,7 @@
 	}
 
 	.warn {
+		align-self: center;
 		font-size: 11px;
 		font-weight: 700;
 		color: var(--coral);
@@ -1291,7 +1294,8 @@
 			gap: 14px;
 		}
 
-		.chips {
+		/* Only when the avatar row is gone: otherwise it already shows every name and total. */
+		.table.all .chips {
 			display: flex;
 		}
 

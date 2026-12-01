@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
-	import { fly, slide } from 'svelte/transition';
+	import { slide } from 'svelte/transition';
 	import type { Difficulty, Rules } from '../engine/types';
 	import { cleanCode, isCode } from '../net/protocol';
 	import { game } from '../game/store.svelte';
@@ -11,7 +11,8 @@
 	import Sheet from './Sheet.svelte';
 	import SeatRow from './SeatRow.svelte';
 	import AddSeat from './AddSeat.svelte';
-	import Select from './Select.svelte';
+	import SetupOptions from './SetupOptions.svelte';
+	import SetupShell from './SetupShell.svelte';
 	import { avatarColor } from '../game/logic';
 
 	/** You can drop to one seat while setting up; a game still needs two. */
@@ -53,7 +54,7 @@
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
-	let sheet = $state<'none' | 'house' | 'rules' | 'stats' | 'online'>('none');
+	let sheet = $state<'none' | 'rules' | 'stats' | 'online'>('none');
 	let onlineName = $state(game.settings.myName || game.settings.names.find((n) => n.trim()) || '');
 	let joinCode = $state('');
 
@@ -228,83 +229,44 @@
 		</div>
 	</main>
 {:else}
-	<main class="setup-page" in:fly={{ x: 40, duration: 220 }}>
-		<header class="bar">
-			<button type="button" class="icon-btn" aria-label="Back" onclick={closeSetup}>
-				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
-					><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg
-				>
-			</button>
-			<h1>New game</h1>
-		</header>
-
-		<form
-			class="setup"
-			onsubmit={(e) => {
-				e.preventDefault();
-				deal();
-			}}
-		>
-			<div class="row-head">
-				<h2>Players</h2>
-				<span class="count">{seats.length}/{MAX}</span>
-			</div>
-			<div class="players">
-				{#each seats as seat, i (seat.id)}
-					<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
-						<SeatRow
-							color={avatarColor(i)}
-							bot={seat.bot}
-							bind:name={seat.name}
-							editable
-							placeholder="Player {i + 1}"
-							label="Player {i + 1}"
-							kinds={KINDS}
-							onkind={(k) => setKind(seat, k)}
-							oninput={() => (seat.auto = false)}
-							onremove={seats.length > MIN ? () => remove(seat) : undefined}
-						/>
-					</div>
-				{/each}
-			</div>
-			{#if seats.length < MAX}
-				<div transition:slide={{ duration: 160 }}>
-					<AddSeat onperson={() => add()} ononline={() => goOnline()} onbot={(level) => add(level)} />
+	<SetupShell title="New game" onback={closeSetup} onsubmit={deal}>
+		<div class="row-head">
+			<h2>Players</h2>
+			<span class="count">{seats.length}/{MAX}</span>
+		</div>
+		<div class="players">
+			{#each seats as seat, i (seat.id)}
+				<div class="seat" animate:flip={{ duration: 200 }} transition:slide={{ duration: 200 }}>
+					<SeatRow
+						color={avatarColor(i)}
+						bot={seat.bot}
+						bind:name={seat.name}
+						editable
+						placeholder="Player {i + 1}"
+						label="Player {i + 1}"
+						kinds={KINDS}
+						onkind={(k) => setKind(seat, k)}
+						oninput={() => (seat.auto = false)}
+						onremove={seats.length > MIN ? () => remove(seat) : undefined}
+					/>
 				</div>
-			{/if}
-
-			<div class="settings-row">
-				<label class="toggle">
-					<input type="checkbox" bind:checked={shuffle} />
-					<span class="switch" aria-hidden="true"></span>
-					<span>Randomize seats</span>
-				</label>
-				<button type="button" class="icon-btn" aria-label="Game options" title="Game options" onclick={() => (sheet = 'house')}>
-					<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
-						><path
-							d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.9"
-						/><path
-							d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.4 7.4 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 2.6-1.5l2.4 1 2-3.4-2-1.6Z"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.9"
-							stroke-linejoin="round"
-						/></svg
-					>
-				</button>
+			{/each}
+		</div>
+		{#if seats.length < MAX}
+			<div transition:slide={{ duration: 160 }}>
+				<AddSeat onperson={() => add()} ononline={() => goOnline()} onbot={(level) => add(level)} />
 			</div>
+		{/if}
 
-			<div class="start-bar">
-				{#if error}<p class="error" role="alert">{error}</p>{/if}
-				<button type="submit" class="btn btn-amber deal" disabled={seats.length < TO_START}>
-					{seats.length < TO_START ? 'Add a player to start' : 'Start game'}
-				</button>
-			</div>
-		</form>
-	</main>
+		<SetupOptions bind:shuffle bind:rules />
+
+		{#snippet footer()}
+			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			<button type="submit" class="btn btn-amber deal" disabled={seats.length < TO_START}>
+				{seats.length < TO_START ? 'Add a player to start' : 'Start game'}
+			</button>
+		{/snippet}
+	</SetupShell>
 {/if}
 
 {#if confirmOnline}
@@ -317,30 +279,7 @@
 	</Sheet>
 {/if}
 
-{#if sheet === 'house'}
-	<Sheet title="Game options" onclose={() => (sheet = 'none')}>
-		<div class="house">
-			<div class="field">
-				<span>Play to</span>
-				<Select
-					label="Play to"
-					bind:value={rules.target_score}
-					options={[50, 100, 150, 200].map((t) => ({ value: t, label: `${t} points` }))}
-				/>
-			</div>
-			<label class="toggle">
-				<input type="checkbox" bind:checked={rules.flip_every_round} />
-				<span class="switch" aria-hidden="true"></span>
-				<span>Flip two every round</span>
-			</label>
-			<label class="toggle">
-				<input type="checkbox" bind:checked={rules.finisher_penalty} />
-				<span class="switch" aria-hidden="true"></span>
-				<span>Going-out penalty</span>
-			</label>
-		</div>
-	</Sheet>
-{:else if sheet === 'online'}
+{#if sheet === 'online'}
 	<Sheet title="Join online" onclose={() => (sheet = 'none')}>
 		<div class="online">
 			<label class="field-col">
@@ -427,14 +366,6 @@
 		flex: 1;
 	}
 
-	.setup {
-		min-height: 0;
-		width: min(100%, 420px);
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-
 	.row-head {
 		display: flex;
 		align-items: baseline;
@@ -473,58 +404,6 @@
 		gap: 12px;
 	}
 
-	.settings-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-	}
-
-	/* Setup scrolls as a page when the list is long; Start game stays in reach at the bottom. */
-	.setup-page {
-		height: 100dvh;
-		overflow-y: auto;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		padding: max(12px, env(safe-area-inset-top)) 16px 0;
-		background:
-			radial-gradient(1200px 520px at 50% 118%, #173563 0%, rgba(11, 20, 38, 0) 70%),
-			var(--bg);
-	}
-
-	.bar {
-		width: min(100%, 420px);
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		min-height: 52px;
-	}
-
-	.bar h1 {
-		font-size: 24px;
-		letter-spacing: 0.02em;
-	}
-
-	.setup-page .setup {
-		flex: 1;
-		padding-top: 8px;
-	}
-
-	.start-bar {
-		position: sticky;
-		bottom: 0;
-		margin-top: auto;
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		padding: 16px 0 max(16px, env(safe-area-inset-bottom));
-		/* Blurs rows scrolling beneath it; no fill, so it matches the page's gradient background. */
-		backdrop-filter: blur(10px);
-		-webkit-backdrop-filter: blur(10px);
-		mask-image: linear-gradient(to top, #000 calc(100% - 16px), transparent);
-	}
-
 	input[type='text'] {
 		width: 100%;
 		height: 44px;
@@ -548,57 +427,6 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 8px;
-	}
-
-	.toggle {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		min-height: 44px;
-		font-size: 15px;
-		cursor: pointer;
-	}
-
-	.toggle input {
-		position: absolute;
-		opacity: 0;
-		width: 1px;
-		height: 1px;
-	}
-
-	.switch {
-		position: relative;
-		width: 44px;
-		height: 26px;
-		border-radius: 13px;
-		background: var(--line-2);
-		flex-shrink: 0;
-		transition: background 160ms ease;
-	}
-
-	.switch::after {
-		content: '';
-		position: absolute;
-		top: 3px;
-		left: 3px;
-		width: 20px;
-		height: 20px;
-		border-radius: 10px;
-		background: var(--text);
-		transition: transform 160ms cubic-bezier(0.3, 1.4, 0.5, 1);
-	}
-
-	.toggle input:checked + .switch {
-		background: var(--sky);
-	}
-
-	.toggle input:checked + .switch::after {
-		transform: translateX(18px);
-	}
-
-	.toggle input:focus-visible + .switch {
-		outline: 3px solid var(--sky);
-		outline-offset: 2px;
 	}
 
 	.links {
@@ -724,10 +552,6 @@
 			gap: 28px;
 		}
 
-		.setup {
-			gap: 9px;
-		}
-
 		h1 {
 			font-size: 40px;
 		}
@@ -735,20 +559,6 @@
 		.big {
 			width: 40px;
 		}
-	}
-
-	.house {
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-
-	.field {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		font-size: 15px;
 	}
 
 </style>
