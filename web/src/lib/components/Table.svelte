@@ -1310,9 +1310,11 @@
 			flex: 0 0 auto;
 		}
 
-		/* Stacked buttons: keep the "or" tight between them so the column fits its row. */
+		/* Stacked buttons: keep the "or" tight between them so the column fits its row, and nudge it down
+		   past the top button's 5px drop shadow so it sits visually centred. */
 		.or {
 			margin: -6px 0;
+			translate: 0 3px;
 		}
 
 		.prompt {
