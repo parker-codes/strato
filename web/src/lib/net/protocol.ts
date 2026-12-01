@@ -13,6 +13,8 @@ export interface LobbySeat {
 	key?: string;
 	/** A bot is playing for this person while they're away. */
 	standIn?: boolean;
+	/** A person playing on the host's own device, passing it round like pass-and-play. */
+	local?: boolean;
 }
 
 export type ToHost =
@@ -99,7 +101,8 @@ export function successionRank(seats: LobbySeat[], connected: boolean[], gameSea
 	const candidates = order.filter((name, i) => {
 		const seat = seats.find((s) => s.name === name);
 		const isOnline = gameSeats.length ? connected[i] : seat?.online;
-		return seat && !seat.host && seat.bot === null && !seat.standIn && (isOnline || name === me);
+		// People on the host's device left with it, so they can't take over.
+		return seat && !seat.host && !seat.local && seat.bot === null && !seat.standIn && (isOnline || name === me);
 	});
 	return candidates.indexOf(me);
 }

@@ -23,7 +23,8 @@ export const haptics = {
 	place: () => buzz(14),
 	columnClear: () => buzz([18, 40, 18, 40, 32]),
 	lastRound: () => buzz([30, 60, 30]),
-	yourTurn: () => buzz([12, 50, 12]),
+	/** Two taps, 120ms apart, matching sfx.yourTurn. */
+	yourTurn: () => buzz([25, 95, 25]),
 	nope: () => buzz([8, 40, 8]),
 	roundWin: () => buzz([20, 40, 40]),
 	victory: () => buzz([40, 60, 40, 60, 120])

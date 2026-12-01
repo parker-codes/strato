@@ -5,7 +5,7 @@
 	import { fade, fly as slide } from 'svelte/transition';
 	import { sfx } from '../audio/sfx';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout } from '../game/logic';
+	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout, tablePadding } from '../game/logic';
 	import PlayerIcon from './PlayerIcon.svelte';
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
@@ -27,14 +27,43 @@
 	const actor = $derived(focus !== null ? view.players[focus] : null);
 	let vw = $state(typeof window !== 'undefined' ? innerWidth : 400);
 	let vh = $state(typeof window !== 'undefined' ? innerHeight : 800);
+	let tableEl = $state<HTMLDivElement>();
+	let centerEl = $state<HTMLElement>();
+	/** Padding beyond what tableLayout assumes: phone notches and home bars (safe-area insets). */
+	let insets = $state(0);
+	/** Height the draw area overflowed by at this screen size; it only grows, so cards never cover the prompt. */
+	let squeeze = $state(0);
 	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
-	const layout = $derived(tableLayout(vw, vh, n));
+	const layout = $derived(tableLayout(vw, vh - insets - squeeze, n));
+
+	$effect(() => {
+		void [vw, vh, n];
+		if (!tableEl) return;
+		const css = getComputedStyle(tableEl);
+		insets = Math.max(0, parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) - tablePadding(vw));
+		squeeze = 0;
+	});
+
+	$effect(() => {
+		// Primitives only: once cards stop shrinking (at their minimum), nothing re-runs this.
+		void [layout.cw, layout.all, phase.phase, game.mode, game.focus, game.busy, game.toast?.id];
+		if (!centerEl) return;
+		const el = centerEl;
+		// Measure after card animations settle, so a flip's overshoot isn't taken for overflow.
+		const timer = setTimeout(() => {
+			const over = el.scrollHeight - el.clientHeight;
+			if (over > 2 && squeeze < vh / 3) squeeze += over;
+		}, 700);
+		return () => clearTimeout(timer);
+	});
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
-		if (online) return online.me ?? focus;
-		// Pass-and-play: the big grid moves between people, never to a bot.
-		if (focus !== null && !game.isBot(focus)) lastPerson = focus;
-		return lastPerson ?? view.players.find((p) => p.bot === null)?.id ?? focus;
+		// The big grid moves between the people holding this device, never to a bot or a remote player.
+		const here = (id: PlayerId | null): id is PlayerId =>
+			id !== null && (online ? online.mine.includes(id) : !game.isBot(id));
+		if (here(focus)) lastPerson = focus;
+		if (here(lastPerson)) return lastPerson;
+		return (online ? online.me : view.players.find((p) => p.bot === null)?.id) ?? focus;
 	});
 	// With every grid on screen the big one stays with this device's person; otherwise it follows the turn.
 	const mainId = $derived(layout.all ? home : focus);
@@ -83,8 +112,9 @@
 			if (phase.phase === 'turn') return `${actor.name}'s turn`;
 			return '';
 		}
-		// Pass-and-play needs the name so the right person picks up the phone.
-		const say = (text: string) => (online ? text : `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
+		// A shared phone needs the name so the right person picks it up.
+		const shared = !online || online.mine.length > 1;
+		const say = (text: string) => (shared ? `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}` : text);
 		if (phase.phase === 'flip_to_start') return say(flipsLeft === 1 ? 'Flip one more' : 'Flip two cards');
 		if (awaitingDraw) return say(view.discard_top !== null ? `Draw or take the ${view.discard_top}` : 'Draw a card');
 		if (held) return game.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;
@@ -367,6 +397,7 @@
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
 <div
+	bind:this={tableEl}
 	class="table"
 	class:all={layout.all}
 	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px"
@@ -376,15 +407,14 @@
 		<div class="brand">
 			<div class="mark logo" aria-hidden="true"></div>
 			<span class="round">Round {view.round}</span>
-			{#if online}<span class="room" title="Online game">{online.code}</span>{/if}
 			{#if view.finisher !== null}
 				<span class="last">Last round</span>
 			{/if}
 		</div>
 		<div class="chips" aria-label="Total scores">
 			{#each view.players as p (p.id)}
-				<span class="chip" class:active={p.id === current}>
-					<span class="dot" style="background: {avatarColor(p.id)}"></span>{p.name}
+				<span class="chip" class:active={p.id === current} title={p.name}>
+					<span class="dot" style="background: {avatarColor(p.id)}"></span><span class="chip-name">{p.name}</span>
 					<strong>{p.total}</strong>
 				</span>
 			{/each}
@@ -423,7 +453,7 @@
 				</span>
 				<span class="seat-name">{p.name}</span>
 				{#if p.bot}<span class="bot-tag">bot</span>
-				{:else if online && online.me === p.id}<span class="bot-tag you">you</span>
+				{:else if online && online.mine.length === 1 && online.me === p.id}<span class="bot-tag you">you</span>
 				{:else if online && !online.connected[p.id]}<span class="bot-tag away">away</span>{/if}
 				<span class="seat-total" class:active={p.id === current}>{p.total}</span>
 			</button>
@@ -447,7 +477,7 @@
 		{/each}
 	</section>
 
-	<section class="center" aria-label="Draw area">
+	<section class="center" bind:this={centerEl} aria-label="Draw area">
 		{#if game.toast}
 			{#key game.toast.id}
 				<div class="toast {game.toast.tone}" data-motion="still" aria-hidden="true">{game.toast.text}</div>
@@ -774,6 +804,20 @@
 		background: var(--surface);
 		border: 1px solid var(--line);
 		white-space: nowrap;
+		/* Crowded tables shrink names to an ellipsis; the dot and score always stay whole. */
+		flex: 0 1 auto;
+		min-width: 0;
+	}
+
+	.chip-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.chip .dot,
+	.chip strong {
+		flex-shrink: 0;
 	}
 
 	.chip.active {
@@ -891,17 +935,6 @@
 		color: var(--coral);
 	}
 
-	.room {
-		font-family: var(--display);
-		font-weight: 800;
-		font-size: 12px;
-		letter-spacing: 0.1em;
-		color: var(--sky);
-		border: 1px solid var(--sky);
-		padding: 2px 7px;
-		border-radius: 999px;
-	}
-
 	.bot-tag.inline {
 		margin-left: 6px;
 	}
@@ -987,6 +1020,7 @@
 	}
 
 	.warn {
+		align-self: center;
 		font-size: 11px;
 		font-weight: 700;
 		color: var(--coral);
@@ -1291,7 +1325,8 @@
 			gap: 14px;
 		}
 
-		.chips {
+		/* Only when the avatar row is gone: otherwise it already shows every name and total. */
+		.table.all .chips {
 			display: flex;
 		}
 

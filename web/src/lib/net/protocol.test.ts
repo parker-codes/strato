@@ -58,6 +58,16 @@ describe('host succession', () => {
 		expect(successionRank(seats, [], [], 'Jess')).toBe(0);
 		expect(successionRank(seats, [], [], 'Sam')).toBe(1);
 	});
+
+	it("never picks someone playing on the host's own phone", () => {
+		const withLocal: LobbySeat[] = [
+			{ name: 'Ann', bot: null, host: true, online: true, key: 'a' },
+			{ name: 'Kid', bot: null, online: true, local: true },
+			{ name: 'Sam', bot: null, online: true, key: 's' }
+		];
+		expect(successionRank(withLocal, [], [], 'Kid')).toBe(-1);
+		expect(successionRank(withLocal, [], [], 'Sam')).toBe(0);
+	});
 });
 
 describe('message validation', () => {
