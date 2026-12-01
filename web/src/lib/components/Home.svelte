@@ -227,6 +227,11 @@
 			{/if}
 			</div>
 		</div>
+
+		<p class="credit">
+			Made with <span class="heart">❤️</span> by
+			<a href="https://twitter.com/parker_codes" target="_blank" rel="noopener">@parker_codes</a>
+		</p>
 	</main>
 {:else}
 	<SetupShell title="New game" onback={closeSetup} onsubmit={deal}>
@@ -526,6 +531,26 @@
 		margin: 0;
 		color: var(--coral);
 		font-size: 14px;
+	}
+
+	.credit {
+		margin: -32px 0 0;
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	.credit a {
+		color: var(--soft);
+		text-decoration: none;
+	}
+
+	.credit a:hover,
+	.credit a:focus-visible {
+		text-decoration: underline;
+	}
+
+	.heart {
+		font-size: 11px;
 	}
 
 	.deal {
