@@ -30,10 +30,17 @@
 
 		<section>
 			<h3>Setup</h3>
-			<p>
-				Every round, everyone gets 12 cards face down in a 3 × 4 grid and flips two. In round one the highest
-				two-card total starts; after that, whoever went out last round starts.
-			</p>
+			{#if rules?.flip_every_round === false}
+				<p>
+					Everyone gets 12 cards face down in a 3 × 4 grid. In round one everyone flips two and the highest
+					two-card total starts. Later rounds skip the flips: whoever went out last round starts.
+				</p>
+			{:else}
+				<p>
+					Every round, everyone gets 12 cards face down in a 3 × 4 grid and flips two. In round one the highest
+					two-card total starts; after that, whoever went out last round starts.
+				</p>
+			{/if}
 		</section>
 
 		<section>
@@ -44,12 +51,10 @@
 			</ul>
 		</section>
 
-		{#if rules?.clear_columns ?? true}
-			<section>
-				<h3>Columns{rules ? '' : ' (optional)'}</h3>
-				<p>Three matching face-up cards in a column are cleared and score nothing.</p>
-			</section>
-		{/if}
+		<section>
+			<h3>Columns</h3>
+			<p>Three matching face-up cards in a column are cleared and score nothing.</p>
+		</section>
 
 		<section>
 			<h3>Ending a round</h3>

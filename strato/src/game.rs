@@ -752,6 +752,12 @@ impl Game {
         deck.shuffle(&mut self.rng);
         self.deal(deck);
         ev.push(Event::RoundStarted { round: self.round });
+        if !self.rules.flip_every_round {
+            // Only reached from round two on, so the previous finisher starts.
+            let first = self.choose_first_player();
+            ev.push(Event::FirstPlayerChosen { player: first });
+            self.begin_turn(first, ev);
+        }
     }
 
     /// Deals 12 cards to each seat in turn from the top of `deck`, then turns up the discard.

@@ -515,7 +515,7 @@
 					type="button"
 					class="btn {game.mode === 'swap' ? 'btn-amber' : 'btn-navy'}"
 					aria-pressed={game.mode === 'swap'}
-					onclick={() => game.setMode('swap')}>Swap</button
+					onclick={() => game.setMode('swap')}>Keep + swap</button
 				>
 				<button
 					type="button"

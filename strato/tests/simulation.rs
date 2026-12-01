@@ -274,3 +274,61 @@ fn greedy_bots_finish_every_match_cleanly() {
     let cov = play_many(Bot::Greedy, 10_000);
     eprintln!("greedy: {cov:?}");
 }
+
+/// Every seat is dealt from the same shuffled deck, so no seat should get better cards on average.
+#[test]
+fn deals_favour_no_seat() {
+    const GAMES: u64 = 20_000;
+    let names = ["A", "B", "C", "D"];
+    let mut sums = [0i64; 4];
+    let mut low = [0u64; 4]; // cards at 0 or below
+    for seed in 0..GAMES {
+        let game = Game::new(
+            names.iter().map(|s| s.to_string()).collect(),
+            Rules::default(),
+            seed,
+        )
+        .unwrap();
+        // Face-down values aren't in the public view, so read them from the save.
+        let save: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+        for (seat, player) in save["players"].as_array().unwrap().iter().enumerate() {
+            let mut values = Vec::new();
+            card_values(&player["spread"], &mut values);
+            assert_eq!(values.len(), 12);
+            for value in values {
+                sums[seat] += value;
+                low[seat] += (value <= 0) as u64;
+            }
+        }
+    }
+    // Classic deck: 760 points over 150 cards, 30 of them at 0 or below.
+    let expected_sum = 12.0 * 760.0 / 150.0;
+    let expected_low = 12.0 * 30.0 / 150.0;
+    for seat in 0..4 {
+        let mean_sum = sums[seat] as f64 / GAMES as f64;
+        let mean_low = low[seat] as f64 / GAMES as f64;
+        assert!(
+            (mean_sum - expected_sum).abs() < 0.5,
+            "seat {seat}: mean grid {mean_sum:.2}, expected {expected_sum:.2}"
+        );
+        assert!(
+            (mean_low - expected_low).abs() < 0.05,
+            "seat {seat}: {mean_low:.3} low cards, expected {expected_low:.3}"
+        );
+    }
+}
+
+fn card_values(node: &serde_json::Value, out: &mut Vec<i64>) {
+    match node {
+        serde_json::Value::Object(map) => {
+            if let Some(v) = map.get("value").and_then(|v| v.as_i64()) {
+                out.push(v);
+            } else {
+                map.values().for_each(|v| card_values(v, out));
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|v| card_values(v, out)),
+        _ => {}
+    }
+}

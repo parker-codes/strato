@@ -51,6 +51,9 @@ pub struct Rules {
     pub finisher_penalty: bool,
     /// The match ends after the round in which any total reaches this.
     pub target_score: i32,
+    /// Every round opens with each player flipping two cards. When off, only round one does; later
+    /// rounds start straight away with whoever went out. Saves from before this rule read as on.
+    pub flip_every_round: bool,
 }
 
 impl Default for Rules {
@@ -60,6 +63,7 @@ impl Default for Rules {
             clear_columns: true,
             finisher_penalty: true,
             target_score: 100,
+            flip_every_round: true,
         }
     }
 }
