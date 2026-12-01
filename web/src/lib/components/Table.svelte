@@ -5,7 +5,7 @@
 	import { fade, fly as slide } from 'svelte/transition';
 	import { sfx } from '../audio/sfx';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout } from '../game/logic';
+	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout, tablePadding } from '../game/logic';
 	import PlayerIcon from './PlayerIcon.svelte';
 	import { game, type Motion } from '../game/store.svelte';
 	import Card from './Card.svelte';
@@ -27,8 +27,33 @@
 	const actor = $derived(focus !== null ? view.players[focus] : null);
 	let vw = $state(typeof window !== 'undefined' ? innerWidth : 400);
 	let vh = $state(typeof window !== 'undefined' ? innerHeight : 800);
+	let tableEl = $state<HTMLDivElement>();
+	let centerEl = $state<HTMLElement>();
+	/** Padding beyond what tableLayout assumes: phone notches and home bars (safe-area insets). */
+	let insets = $state(0);
+	/** Height the draw area overflowed by at this screen size; it only grows, so cards never cover the prompt. */
+	let squeeze = $state(0);
 	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
-	const layout = $derived(tableLayout(vw, vh, n));
+	const layout = $derived(tableLayout(vw, vh - insets - squeeze, n));
+
+	$effect(() => {
+		void [vw, vh];
+		if (!tableEl) return;
+		const css = getComputedStyle(tableEl);
+		insets = Math.max(0, parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) - tablePadding(vw));
+		squeeze = 0;
+	});
+
+	$effect(() => {
+		void [layout, phase, game.mode, game.toast];
+		if (!centerEl) return;
+		const el = centerEl;
+		const frame = requestAnimationFrame(() => {
+			const over = el.scrollHeight - el.clientHeight;
+			if (over > 2) squeeze += over;
+		});
+		return () => cancelAnimationFrame(frame);
+	});
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
 		if (online) return online.me ?? focus;
@@ -367,6 +392,7 @@
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
 <div
+	bind:this={tableEl}
 	class="table"
 	class:all={layout.all}
 	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px"
@@ -446,7 +472,7 @@
 		{/each}
 	</section>
 
-	<section class="center" aria-label="Draw area">
+	<section class="center" bind:this={centerEl} aria-label="Draw area">
 		{#if game.toast}
 			{#key game.toast.id}
 				<div class="toast {game.toast.tone}" data-motion="still" aria-hidden="true">{game.toast.text}</div>

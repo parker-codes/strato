@@ -7,6 +7,11 @@ describe('tableLayout', () => {
 		expect(tableLayout(360, 640, 2).all).toBe(false);
 	});
 
+	it('keeps phones with several opponents on avatars (heights net of safe areas)', () => {
+		expect(tableLayout(414, 896 - 56, 3).all).toBe(false);
+		expect(tableLayout(375, 812 - 52, 2).all).toBe(false);
+	});
+
 	it('drops to avatars when a foldable is crowded', () => {
 		expect(tableLayout(884, 1040, 4).all).toBe(true);
 		expect(tableLayout(884, 1040, 8).all).toBe(false);

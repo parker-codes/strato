@@ -95,12 +95,15 @@ export interface TableLayout {
 }
 
 // Heights (px) the table spends on everything but cards; measured from the layout in Table.svelte.
-// Narrow measures 265; the extra leaves room for phone safe areas so cards never cover the prompt.
-const NARROW_CHROME = 295; // header, pile labels, buttons, prompt, grid gaps and footer
+// Safe-area insets come on top of these: Table.svelte subtracts them from the height it passes in.
+const NARROW_CHROME = 272; // header, pile labels, buttons, prompt, grid gaps and footer (measures 265)
 const WIDE_CHROME = 225; // the same with piles and buttons side by side (measures 201)
 const AVATAR_ROW = 88;
+/** The table's own top + bottom padding without safe areas, as set in Table.svelte (narrow, wide). */
+export const tablePadding = (vw: number) => (vw >= 700 ? 32 : 26);
 const OPP_ROW_EXTRA = 60; // an opponent grid's name line, padding and gaps
 const MIN_OW = 22; // smallest opponent card whose number still reads
+const MIN_OW_PHONE = 28; // a phone row of several small grids needs bigger cards to read
 const OPP_MIN_WIDTH = 150; // an opponent panel narrower than this can't show a name and score
 const KEEP = 0.85; // showing everyone may shrink your own cards by at most this much
 
@@ -122,6 +125,7 @@ export function tableLayout(vw: number, vh: number, players: number): TableLayou
 	const byHeight = (vh - chrome - KEEP * single * rows - OPP_ROW_EXTRA) / 4.2;
 	const ow = Math.min(byWidth, byHeight);
 	const rowWidth = opponents * Math.max(ow * 4 + 34, OPP_MIN_WIDTH) + (opponents - 1) * 12;
-	if (opponents < 1 || ow < MIN_OW || rowWidth > vw - 48) return { all: false, cw: single, ow: 0 };
+	const minOw = wide || opponents === 1 ? MIN_OW : MIN_OW_PHONE;
+	if (opponents < 1 || ow < minOw || rowWidth > vw - 48) return { all: false, cw: single, ow: 0 };
 	return { all: true, cw: size(ow * 4.2 + OPP_ROW_EXTRA), ow };
 }
