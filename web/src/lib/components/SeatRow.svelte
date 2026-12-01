@@ -40,6 +40,13 @@
 		onremove
 	}: Props = $props();
 
+	function rename() {
+		if (!onrename) return;
+		onrename(name);
+		// A blank name falls back to the seat's current one, which may not change the prop; show it anyway.
+		if (!name.trim()) name = label;
+	}
+
 	const KIND_LABEL: Record<string, string> = {
 		person: 'Person',
 		novice: 'Novice bot',
@@ -103,7 +110,7 @@
 	{/if}
 
 	{#if editable}
-		<input type="text" maxlength="14" autocomplete="off" aria-label="{label} name" {placeholder} bind:value={name} {oninput} onchange={() => onrename?.(name)} />
+		<input type="text" maxlength="14" autocomplete="off" aria-label="{label} name" {placeholder} bind:value={name} {oninput} onchange={rename} />
 	{:else}
 		<span class="name">{name}</span>
 	{/if}

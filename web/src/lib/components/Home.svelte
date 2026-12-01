@@ -111,17 +111,21 @@
 	/** Turns this setup into an online room: the first person hosts, everyone else here plays on this phone too. */
 	function goOnline(confirmed = false) {
 		error = null;
+		const hostIndex = seats.findIndex((s) => s.bot === null);
+		if (hostIndex < 0) {
+			error = 'Add yourself to host an online game';
+			return;
+		}
 		// Hosting replaces the saved game, so check before throwing it away.
 		if (game.hasSave && !confirmed) {
 			confirmOnline = true;
 			return;
 		}
 		confirmOnline = false;
-		const hostIndex = seats.findIndex((s) => s.bot === null);
 		const others = seats.flatMap((s, i) => (i === hostIndex ? [] : [{ name: filled[i], bot: s.bot }]));
 		game.saveSettings({ rules: { ...rules }, shuffleSeats: shuffle });
 		leaveSetupEntry();
-		game.hostOnline(seats[hostIndex]?.name.trim() || game.settings.myName || '', others);
+		game.hostOnline(seats[hostIndex].name.trim() || game.settings.myName || '', others);
 	}
 
 	/** start: the menu; setup: players and options for a new game. */

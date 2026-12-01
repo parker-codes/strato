@@ -1006,6 +1006,8 @@ export class GameStore {
 				shuffle_seats: true
 			};
 		}
+		// In the lobby the old host's local people simply leave with it; mid-game they keep their seats.
+		if (!playing) online.seats = online.seats.filter((s) => !s.local);
 		online.seats = online.seats.map((s) => ({
 			...s,
 			online: s.name === me ? true : s.host || s.local ? false : s.online,
@@ -1048,6 +1050,9 @@ export class GameStore {
 		this.challenges.clear();
 		online.role = 'guest';
 		online.status = 'away';
+		// Until the new host's sync, this device plays no seat (its local people now have none at all).
+		online.me = null;
+		online.mine = [];
 		online.epoch = m.epoch;
 		online.hostName = m.name;
 		this.hostPeer = peer;
@@ -1351,7 +1356,7 @@ export class GameStore {
 					setTimeout(() => (this.clearing = this.clearing.filter((c) => c.id !== id)), 1700);
 					sfx.columnClear();
 					haptics.columnClear();
-					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player, this.online?.me ?? null));
+					if (this.view) this.saveStats(recordClear(this.stats, this.view, e.player, this.online?.mine ?? null));
 					this.showToast(`${this.name(e.player)} cleared ${e.value}s`, 'coral');
 					this.note(`${this.name(e.player)} cleared a column of ${e.value}s`);
 					break;
@@ -1374,7 +1379,7 @@ export class GameStore {
 					break;
 				case 'round_ended': {
 					this.history = [...this.history, e.result];
-					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result, this.online?.me ?? null));
+					if (this.view) this.saveStats(recordRound(this.stats, this.view, e.result, this.online?.mine ?? null));
 					const r = e.result;
 					if (r.doubled && r.finisher !== null) {
 						this.note(
@@ -1416,7 +1421,7 @@ export class GameStore {
 	private finishMatch() {
 		const view = this.view;
 		if (!view) return;
-		let next = recordMatch(this.stats, view, this.online?.me ?? null);
+		let next = recordMatch(this.stats, view, this.online?.mine ?? null);
 		if (this.daily) {
 			const me = view.players.find((p) => p.bot === null);
 			if (me) next = recordDaily(next, this.daily, { score: me.total, won: view.winners.includes(me.id) });

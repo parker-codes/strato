@@ -37,7 +37,7 @@
 	const layout = $derived(tableLayout(vw, vh - insets - squeeze, n));
 
 	$effect(() => {
-		void [vw, vh];
+		void [vw, vh, n];
 		if (!tableEl) return;
 		const css = getComputedStyle(tableEl);
 		insets = Math.max(0, parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) - tablePadding(vw));
@@ -45,14 +45,16 @@
 	});
 
 	$effect(() => {
-		void [layout, phase, game.mode, game.toast];
+		// Primitives only: once cards stop shrinking (at their minimum), nothing re-runs this.
+		void [layout.cw, layout.all, phase.phase, game.mode, game.focus, game.busy, game.toast?.id];
 		if (!centerEl) return;
 		const el = centerEl;
-		const frame = requestAnimationFrame(() => {
+		// Measure after card animations settle, so a flip's overshoot isn't taken for overflow.
+		const timer = setTimeout(() => {
 			const over = el.scrollHeight - el.clientHeight;
-			if (over > 2) squeeze += over;
-		});
-		return () => cancelAnimationFrame(frame);
+			if (over > 2 && squeeze < vh / 3) squeeze += over;
+		}, 700);
+		return () => clearTimeout(timer);
 	});
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
@@ -110,8 +112,9 @@
 			if (phase.phase === 'turn') return `${actor.name}'s turn`;
 			return '';
 		}
-		// Pass-and-play needs the name so the right person picks up the phone.
-		const say = (text: string) => (online ? text : `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}`);
+		// A shared phone needs the name so the right person picks it up.
+		const shared = !online || online.mine.length > 1;
+		const say = (text: string) => (shared ? `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}` : text);
 		if (phase.phase === 'flip_to_start') return say(flipsLeft === 1 ? 'Flip one more' : 'Flip two cards');
 		if (awaitingDraw) return say(view.discard_top !== null ? `Draw or take the ${view.discard_top}` : 'Draw a card');
 		if (held) return game.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;

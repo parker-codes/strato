@@ -63,6 +63,15 @@ describe('stats', () => {
 		expect(s.players['parker']).toMatchObject({ rounds: 2, bestRound: -3, columnsCleared: 1 });
 	});
 
+	it('online, keeps only the seats played on this device', () => {
+		const two = view([], [null, null]);
+		let s = recordRound(EMPTY_STATS, two, round([14, 30]), [1]);
+		s = recordClear(s, two, 0, [1]);
+		s = recordClear(s, two, 1, [1]);
+		expect(Object.keys(s.players)).toEqual(['bot 1']);
+		expect(recordRound(EMPTY_STATS, two, round([14, 30]), [])).toEqual(EMPTY_STATS);
+	});
+
 	it('keeps only the first daily result and counts consecutive days', () => {
 		let s = recordDaily(EMPTY_STATS, '2026-11-28', { score: 20, won: false });
 		s = recordDaily(s, '2026-11-29', { score: 9, won: true });
