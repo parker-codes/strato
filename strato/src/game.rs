@@ -752,6 +752,11 @@ impl Game {
         deck.shuffle(&mut self.rng);
         self.deal(deck);
         ev.push(Event::RoundStarted { round: self.round });
+        // Round one always opens with flips; the skip applies once a previous finisher can start.
+        if let (false, Some(first)) = (self.rules.flip_every_round, self.previous_finisher) {
+            ev.push(Event::FirstPlayerChosen { player: first });
+            self.begin_turn(first, ev);
+        }
     }
 
     /// Deals 12 cards to each seat in turn from the top of `deck`, then turns up the discard.

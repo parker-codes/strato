@@ -723,3 +723,59 @@ fn partial_rules_fill_in_defaults() {
         }
     );
 }
+
+#[test]
+fn round_one_still_opens_with_flips_when_later_rounds_skip_them() {
+    let rules = Rules {
+        flip_every_round: false,
+        ..Rules::default()
+    };
+    let game = Game::new(vec!["Ada".into(), "Ben".into()], rules, 3).unwrap();
+    assert_eq!(game.view().round, 1);
+    assert_eq!(game.view().phase, PhaseView::FlipToStart);
+    assert_eq!(game.current_player(), None);
+}
+
+#[test]
+fn later_rounds_can_skip_the_opening_flips() {
+    let rules = Rules {
+        flip_every_round: false,
+        ..Rules::default()
+    };
+    let b_grid = [[5, 6, 7, 1], [5, 6, 8, 1], [9, 3, 4, 2]];
+    let (mut game, _) = a_goes_out(
+        two_players().rules(rules).grid(1, b_grid),
+        Action::Swap { row: 0, col: 0 },
+    );
+
+    // A went out, so A starts round two at once, with every card still face down.
+    let events = play(&mut game, B, Action::StartNextRound);
+    assert_eq!(
+        events,
+        vec![
+            Event::RoundStarted { round: 2 },
+            Event::FirstPlayerChosen { player: A },
+            Event::TurnStarted { player: A },
+        ]
+    );
+    assert_eq!(game.current_player(), Some(A));
+    assert!(game.view().players.iter().all(|p| p
+        .grid
+        .iter()
+        .flatten()
+        .all(|c| *c == CellView::Hidden)));
+    reject(
+        &mut game,
+        B,
+        Action::FlipToStart { row: 0, col: 0 },
+        RuleError::NotYourTurn,
+    );
+    reject(
+        &mut game,
+        A,
+        Action::FlipToStart { row: 0, col: 0 },
+        RuleError::WrongPhase,
+    );
+    play(&mut game, A, Action::DrawFromDeck);
+    assert_eq!(card_total(&game), DECK_SIZE);
+}

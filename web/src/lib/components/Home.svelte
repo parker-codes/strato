@@ -329,9 +329,9 @@
 				/>
 			</div>
 			<label class="toggle">
-				<input type="checkbox" bind:checked={rules.clear_columns} />
+				<input type="checkbox" bind:checked={rules.flip_every_round} />
 				<span class="switch" aria-hidden="true"></span>
-				<span>Column clears</span>
+				<span>Flip two every round</span>
 			</label>
 			<label class="toggle">
 				<input type="checkbox" bind:checked={rules.finisher_penalty} />

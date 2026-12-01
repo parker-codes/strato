@@ -19,6 +19,8 @@ export interface Rules {
 	clear_columns: boolean;
 	finisher_penalty: boolean;
 	target_score: number;
+	/** Off: only round one opens with two flips; later rounds start with whoever went out. */
+	flip_every_round: boolean;
 }
 
 export interface PlayerView {
@@ -97,5 +99,6 @@ export const DEFAULT_RULES: Rules = {
 	deck: 'classic',
 	clear_columns: true,
 	finisher_penalty: true,
-	target_score: 100
+	target_score: 100,
+	flip_every_round: true
 };
