@@ -12,8 +12,9 @@
 	let open = $state(false);
 	let active = $state(0);
 	let root = $state<HTMLDivElement>();
+	let list = $state<HTMLDivElement>();
 	let button = $state<HTMLButtonElement>();
-	/** Fixed to the viewport so a scrolling sheet can't clip the list; opens upward near the bottom. */
+	/** Fixed to the viewport (and moved to <body>) so a sheet's transform or scrolling can't trap it; opens upward near the bottom. */
 	let pos = $state('');
 	const id = `select-${Math.random().toString(36).slice(2, 8)}`;
 	const current = $derived(options.find((o) => o.value === value));
@@ -25,7 +26,13 @@
 		active = Math.max(0, options.findIndex((o) => o.value === value));
 		open = true;
 		await tick();
-		root?.querySelector<HTMLElement>(`#${id}-${active}`)?.focus();
+		list?.querySelector<HTMLElement>(`#${id}-${active}`)?.focus();
+	}
+
+	/** Moves the list to <body>; inside a transformed sheet, position: fixed would be relative to the sheet. */
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return { destroy: () => node.remove() };
 	}
 
 	function choose(i: number) {
@@ -50,14 +57,15 @@
 		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 			e.preventDefault();
 			active = (active + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length;
-			root?.querySelector<HTMLElement>(`#${id}-${active}`)?.focus();
+			list?.querySelector<HTMLElement>(`#${id}-${active}`)?.focus();
 		}
 	}
 </script>
 
 <svelte:window
 	onpointerdown={(e) => {
-		if (open && root && !root.contains(e.target as Node)) open = false;
+		const target = e.target as Node;
+		if (open && !root?.contains(target) && !list?.contains(target)) open = false;
 	}}
 	onresize={() => (open = false)}
 />
@@ -79,7 +87,15 @@
 		>
 	</button>
 	{#if open}
-		<div class="list" role="listbox" aria-label={label} style={pos} transition:scale={{ start: 0.94, duration: 120 }}>
+		<div
+			bind:this={list}
+			use:portal
+			class="list"
+			role="listbox"
+			aria-label={label}
+			style={pos}
+			transition:scale={{ start: 0.94, duration: 120 }}
+		>
 			{#each options as o, i (o.label)}
 				<button
 					id="{id}-{i}"

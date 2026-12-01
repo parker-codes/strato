@@ -1293,13 +1293,17 @@ export class GameStore {
 					clearTimeout(this.overlayTimer);
 					this.overlay = 'none';
 					break;
-				case 'card_flipped':
-					sfx.flip();
-					if (byHuman) haptics.flip();
-					if (before?.phase.phase === 'flip_to_start') {
+				case 'card_flipped': {
+					// In the opening flips, only cards turned by people on this device are loud or buzz.
+					const opening = before?.phase.phase === 'flip_to_start';
+					const own = this.online ? this.online.mine.includes(e.player) : !this.isBot(e.player);
+					sfx.flip(0, opening && !own ? 0.3 : 1);
+					if (own && (opening || byHuman)) haptics.flip();
+					if (opening) {
 						this.note(`${this.name(e.player)} flipped a ${e.value}`);
 					}
 					break;
+				}
 				case 'first_player_chosen':
 					this.showToast(`${this.name(e.player)} goes first`, 'sky');
 					this.note(`${this.name(e.player)} goes first`);

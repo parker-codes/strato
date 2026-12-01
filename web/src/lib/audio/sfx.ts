@@ -91,9 +91,9 @@ function brass(f: number, delay: number, dur: number, vol: number) {
 
 export const sfx = {
 	/** A card turning over: "thwip", then a soft tap as it lands. */
-	flip(delay = 0) {
-		blip(380, 1300, 0.1, 'triangle', delay, 0.12);
-		blip(240, 170, 0.09, 'sine', delay + 0.36, 0.09);
+	flip(delay = 0, volume = 1) {
+		blip(380, 1300, 0.1, 'triangle', delay, 0.12 * volume);
+		blip(240, 170, 0.09, 'sine', delay + 0.36, 0.09 * volume);
 	},
 	/** Drawing, taking or discarding a card. */
 	slide() {
