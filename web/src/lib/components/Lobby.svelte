@@ -63,10 +63,10 @@
 		}
 	}
 
-	function tag(seat: (typeof online.seats)[number]): string | undefined {
+	function status(seat: (typeof online.seats)[number]): 'host' | 'online' | 'away' | undefined {
 		if (seat.host) return 'host';
 		if (seat.bot || seat.local) return undefined;
-		return seat.online ? 'here' : 'away';
+		return seat.online ? 'online' : 'away';
 	}
 </script>
 
@@ -127,8 +127,7 @@
 						editable={host && seat.local}
 						label={seat.name}
 						onrename={(name) => game.renameOnlineLocal(i, name)}
-						tag={tag(seat)}
-						tagOff={!seat.online}
+						status={status(seat)}
 						kinds={host && seat.bot ? LEVELS : undefined}
 						onkind={(k) => k && game.setOnlineBot(i, k)}
 						onremove={host && !seat.host ? () => game.removeOnlineSeat(i) : undefined}

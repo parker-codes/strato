@@ -13,9 +13,8 @@
 		/** Editable seats show a text field; others show the name as text. */
 		editable?: boolean;
 		placeholder?: string;
-		/** A short status beside the name, like "host" or "away". */
-		tag?: string;
-		tagOff?: boolean;
+		/** Online rooms: the host's badge, or whether a guest's device is connected. */
+		status?: 'host' | 'online' | 'away';
 		/** What the avatar can switch to; omit to make it plain. */
 		kinds?: Kind[];
 		label: string;
@@ -32,8 +31,7 @@
 		name = $bindable(),
 		editable = false,
 		placeholder = '',
-		tag,
-		tagOff = false,
+		status,
 		kinds,
 		label,
 		onkind,
@@ -110,7 +108,26 @@
 		<span class="name">{name}</span>
 	{/if}
 
-	{#if tag}<span class="tag" class:off={tagOff}>{tag}</span>{/if}
+	{#if status === 'host'}
+		<span class="badge">Host</span>
+	{:else if status}
+		<span class="net" class:away={status === 'away'} role="img" aria-label={status === 'away' ? 'Away' : 'Connected'} title={status === 'away' ? 'Away' : 'Connected'}>
+			<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"
+				><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.7" /><path
+					d="M2.8 10h14.4M10 2.8c2 2 3 4.4 3 7.2s-1 5.2-3 7.2c-2-2-3-4.4-3-7.2s1-5.2 3-7.2Z"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.7"
+					stroke-linejoin="round"
+				/>{#if status === 'away'}<path d="M3.5 3.5l13 13" stroke="var(--surface-2)" stroke-width="4" /><path
+						d="M3.5 3.5l13 13"
+						stroke="currentColor"
+						stroke-width="1.7"
+						stroke-linecap="round"
+					/>{/if}</svg
+			>
+		</span>
+	{/if}
 
 	{#if onremove}
 		<button type="button" class="remove" aria-label="Remove {name || label}" onclick={onremove}>
@@ -235,14 +252,27 @@
 		border-color: var(--sky);
 	}
 
-	.tag {
+	/* Same pill as the table's "Last round" marker. */
+	.badge {
 		flex-shrink: 0;
-		font-size: 12px;
-		font-weight: 700;
-		color: var(--green);
+		padding: 3px 8px;
+		border-radius: 999px;
+		background: var(--amber);
+		color: var(--ink);
+		font-size: 11px;
+		font-weight: 800;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		line-height: 1.2;
 	}
 
-	.tag.off {
+	.net {
+		flex-shrink: 0;
+		display: flex;
+		color: var(--sky);
+	}
+
+	.net.away {
 		color: var(--muted);
 	}
 
