@@ -517,6 +517,7 @@
 					aria-pressed={game.mode === 'swap'}
 					onclick={() => game.setMode('swap')}>Keep + swap</button
 				>
+				<span class="or" aria-hidden="true">or</span>
 				<button
 					type="button"
 					class="btn {game.mode === 'flip' ? 'btn-amber' : 'btn-navy'}"
@@ -1153,6 +1154,22 @@
 		opacity: 0.4;
 	}
 
+	/* A quiet hint that the two buttons are a choice, not two steps. */
+	.or {
+		flex: none;
+		align-self: center;
+		margin: 0 -2px;
+		font-family: var(--display);
+		font-size: 13px;
+		font-style: italic;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--muted);
+		opacity: 0.75;
+		transform: rotate(-12deg);
+	}
+
 	.away-banner {
 		/* Floats over the piles: they can't be used while the game waits, and the grid mustn't move. */
 		position: absolute;
@@ -1291,6 +1308,11 @@
 
 		.actions .btn {
 			flex: 0 0 auto;
+		}
+
+		/* Stacked buttons: keep the "or" tight between them so the column fits its row. */
+		.or {
+			margin: -6px 0;
 		}
 
 		.prompt {

@@ -752,9 +752,8 @@ impl Game {
         deck.shuffle(&mut self.rng);
         self.deal(deck);
         ev.push(Event::RoundStarted { round: self.round });
-        if !self.rules.flip_every_round {
-            // Only reached from round two on, so the previous finisher starts.
-            let first = self.choose_first_player();
+        // Round one always opens with flips; the skip applies once a previous finisher can start.
+        if let (false, Some(first)) = (self.rules.flip_every_round, self.previous_finisher) {
             ev.push(Event::FirstPlayerChosen { player: first });
             self.begin_turn(first, ev);
         }

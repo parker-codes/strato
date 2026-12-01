@@ -725,6 +725,18 @@ fn partial_rules_fill_in_defaults() {
 }
 
 #[test]
+fn round_one_still_opens_with_flips_when_later_rounds_skip_them() {
+    let rules = Rules {
+        flip_every_round: false,
+        ..Rules::default()
+    };
+    let game = Game::new(vec!["Ada".into(), "Ben".into()], rules, 3).unwrap();
+    assert_eq!(game.view().round, 1);
+    assert_eq!(game.view().phase, PhaseView::FlipToStart);
+    assert_eq!(game.current_player(), None);
+}
+
+#[test]
 fn later_rounds_can_skip_the_opening_flips() {
     let rules = Rules {
         flip_every_round: false,
