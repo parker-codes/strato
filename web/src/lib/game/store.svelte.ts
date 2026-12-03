@@ -261,8 +261,9 @@ export class GameStore {
 		this.watchInstall();
 		this.hasSave = read<Saved>(SAVE_KEY) !== null;
 		this.rejoin = read<{ code: string; name: string }>(GUEST_KEY);
+		const title = document.title;
 		addEventListener('visibilitychange', () => {
-			if (!document.hidden) document.title = 'Strato';
+			if (!document.hidden) document.title = title;
 		});
 		this.ready = true;
 	}
