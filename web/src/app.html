@@ -17,10 +17,51 @@
 			href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap"
 			rel="stylesheet"
 		/>
-		<title>Strato</title>
+		<title>Strato · Free Golf-style card game</title>
+		<meta
+			name="description"
+			content="A free Golf-style card game in your browser. Flip, draw and swap for the lowest score against friends or bots. No sign-up, and it works offline."
+		/>
+		<link rel="canonical" href="https://strato.parker-codes.dev/" />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Strato" />
+		<meta property="og:url" content="https://strato.parker-codes.dev/" />
+		<meta property="og:title" content="Strato · Free Golf-style card game" />
+		<meta
+			property="og:description"
+			content="Flip, draw and swap for the lowest score. Pass the phone, play online with a code, or take on the bots."
+		/>
+		<meta property="og:image" content="https://strato.parker-codes.dev/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="Strato: a card game table with a 3 by 4 grid of numbered cards" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:creator" content="@parker_codes" />
+		<script type="application/ld+json">
+			{
+				"@context": "https://schema.org",
+				"@type": "VideoGame",
+				"name": "Strato",
+				"url": "https://strato.parker-codes.dev/",
+				"description": "A free Golf-style card game in your browser. Flip, draw and swap for the lowest score against friends or bots.",
+				"image": "https://strato.parker-codes.dev/og.png",
+				"genre": ["Card game", "Party game"],
+				"gamePlatform": "Web browser",
+				"applicationCategory": "GameApplication",
+				"operatingSystem": "Any",
+				"playMode": ["SinglePlayer", "MultiPlayer"],
+				"numberOfPlayers": { "@type": "QuantitativeValue", "minValue": 2, "maxValue": 8 },
+				"offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+				"author": { "@type": "Person", "name": "Parker McMullin", "url": "https://twitter.com/parker_codes" }
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>
+		<noscript>
+			<h1>Strato</h1>
+			<p>A free Golf-style card game. Turn on JavaScript to play.</p>
+		</noscript>
 	</body>
 </html>
