@@ -24,9 +24,11 @@ Module map: `game.rs` (state machine), `spread.rs` (a player's 3×4 grid), `rule
 
 `bot::decide(view, seat, difficulty, rng)` picks a move from the public `GameView` only, so bots can't see the deck. Seats are set up with `Game::with_seats` (`Seat::human` / `Seat::bot`). A seat's difficulty is part of the saved game and shows in `PlayerView::bot`, and `Game::bot_action(seat, seed)` is the one-call entry point the app uses.
 
-- **Novice:** about 35% of its decisions are random legal moves, and otherwise it plays a simple greedy strategy.
-- **Intermediate:** greedy, with column completion, valuing a hidden card at the deck average, and about 8% random moves.
-- **Master:** never blunders. It counts cards, values pairs that could become a column, and won't go out when it would likely be doubled.
+- **Novice:** about 25% of its decisions are random legal moves, and otherwise it plays a simple greedy strategy.
+- **Intermediate:** greedy, with column completion, valuing a hidden card at the deck average, half-heeding the risk of being doubled for going out, and about 7% random moves.
+- **Master:** never blunders. It counts cards, weighs a sure discard against the expected value of a deck draw, values pairs that could become a column, and estimates the odds of being doubled before it goes out.
+
+Bot strength is measured on a fixed scale in `strato/tests/strength.rs`: each level's points per round at a three-seat table against two frozen v1 Masters (`strato/tests/support/bot_v1.rs`, never tuned). Run `cargo test --release -p strato --test strength -- --ignored --nocapture` for the table.
 
 `strato/tests/bots.rs` checks that every bot move is legal, that each level beats the one below over seeded tournaments, that blunder rates stay in band, and a set of hand-built situations.
 

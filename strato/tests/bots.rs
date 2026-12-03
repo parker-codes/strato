@@ -119,7 +119,7 @@ fn print_tournament() {
 
 #[test]
 fn each_level_beats_the_one_below() {
-    // Measured over 1,000 matches: 0.995, 0.872, 0.835. Thresholds leave room for strategy tweaks.
+    // Measured over 1,000 matches: 0.999, 0.943, 0.928. Thresholds leave room for strategy tweaks.
     assert!(
         win_share(NOVICE, Brain::Random, 300) > 0.9,
         "Novice vs random"
@@ -150,11 +150,11 @@ fn mistakes_happen_at_each_levels_rate() {
     let novice = rate(totals[0]);
     let intermediate = rate(totals[1]);
     assert!(
-        (0.31..0.39).contains(&novice),
+        (0.21..0.29).contains(&novice),
         "Novice blunder rate {novice}"
     );
     assert!(
-        (0.05..0.11).contains(&intermediate),
+        (0.04..0.10).contains(&intermediate),
         "Intermediate blunder rate {intermediate}"
     );
     assert_eq!(totals[2].blunders, 0, "Master never blunders");
@@ -222,7 +222,7 @@ fn bots_leave_a_high_discard_alone_and_grab_a_low_one() {
 }
 
 #[test]
-fn master_will_not_go_out_into_a_doubled_score() {
+fn stronger_bots_will_not_go_out_into_a_doubled_score() {
     // A shows 45 with one card hidden; B shows 2 with two hidden, so going out now would likely double A.
     let mut game = GameBuilder::new(["A", "B"])
         .grid(0, [[4, 4, 4, 4], [5, 5, 5, 5], [3, 3, 3, 9]])
@@ -243,15 +243,17 @@ fn master_will_not_go_out_into_a_doubled_score() {
         )
     };
     assert!(
-        goes_out(strategy(&game, Difficulty::Intermediate)),
-        "Intermediate is expected to fall for it"
+        goes_out(strategy(&game, Difficulty::Novice)),
+        "Novice is expected to fall for it"
     );
-    let master = strategy(&game, Difficulty::Master);
-    assert!(!goes_out(master), "Master went out with {master:?}");
-    assert!(
-        matches!(master, Action::Swap { .. }),
-        "Master should still use the -2"
-    );
+    for level in [Difficulty::Intermediate, Difficulty::Master] {
+        let action = strategy(&game, level);
+        assert!(!goes_out(action), "{level:?} went out with {action:?}");
+        assert!(
+            matches!(action, Action::Swap { .. }),
+            "{level:?} should still use the -2"
+        );
+    }
 }
 
 #[test]
@@ -297,7 +299,7 @@ fn bot_seats_play_through_the_game_and_humans_are_left_alone() {
 }
 
 #[test]
-fn master_will_not_throw_away_a_bad_draw_to_go_out_into_a_doubled_score() {
+fn stronger_bots_will_not_throw_away_a_bad_draw_to_go_out_into_a_doubled_score() {
     // Same table as above, but A draws a 12: discarding it and flipping the last card would end the round.
     let mut game = GameBuilder::new(["A", "B"])
         .grid(0, [[4, 4, 4, 4], [5, 5, 5, 5], [3, 3, 3, 9]])
@@ -312,13 +314,15 @@ fn master_will_not_throw_away_a_bad_draw_to_go_out_into_a_doubled_score() {
     game.apply(A, Action::DrawFromDeck).unwrap();
 
     assert_eq!(
-        strategy(&game, Difficulty::Intermediate),
+        strategy(&game, Difficulty::Novice),
         Action::DiscardAndFlip { row: 2, col: 3 },
-        "Intermediate is expected to fall for it"
+        "Novice is expected to fall for it"
     );
-    match strategy(&game, Difficulty::Master) {
-        Action::Swap { row, col } => assert_ne!((row, col), (2, 3), "Master went out"),
-        other => panic!("Master should swap into a face-up card, not {other:?}"),
+    for level in [Difficulty::Intermediate, Difficulty::Master] {
+        match strategy(&game, level) {
+            Action::Swap { row, col } => assert_ne!((row, col), (2, 3), "{level:?} went out"),
+            other => panic!("{level:?} should swap into a face-up card, not {other:?}"),
+        }
     }
 }
 
@@ -333,16 +337,31 @@ fn a_seat_can_be_handed_to_a_bot_mid_turn_and_back() {
     .unwrap();
     // Ben leaves mid-game while holding a card; a bot finishes his turn without losing anything.
     for _ in 0..40 {
-        if matches!(game.view().phase, PhaseView::Turn { player: PlayerId(1), held: Some(_) }) {
+        if matches!(
+            game.view().phase,
+            PhaseView::Turn {
+                player: PlayerId(1),
+                held: Some(_)
+            }
+        ) {
             break;
         }
         let (p, a) = game.legal_actions()[0];
         game.apply(p, a).unwrap();
     }
-    assert!(matches!(game.view().phase, PhaseView::Turn { player: PlayerId(1), held: Some(_) }));
+    assert!(matches!(
+        game.view().phase,
+        PhaseView::Turn {
+            player: PlayerId(1),
+            held: Some(_)
+        }
+    ));
     let total = game.view().players[1].total;
-    game.set_bot(PlayerId(1), Some(Difficulty::Intermediate)).unwrap();
-    let action = game.bot_action(PlayerId(1), 5).expect("the stand-in bot can move");
+    game.set_bot(PlayerId(1), Some(Difficulty::Intermediate))
+        .unwrap();
+    let action = game
+        .bot_action(PlayerId(1), 5)
+        .expect("the stand-in bot can move");
     game.apply(PlayerId(1), action).unwrap();
     assert_eq!(game.view().players[1].total, total);
 

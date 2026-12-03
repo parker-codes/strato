@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::card::Card;
 use crate::game::{Action, PlayerId, Source};
-use crate::rules::DeckKind;
 use crate::spread::{CellView, COLS, ROWS};
 use crate::view::{GameView, PhaseView};
 
@@ -22,8 +21,8 @@ impl Difficulty {
     /// Share of decisions made at random instead of by the strategy.
     pub fn blunder_rate(self) -> f64 {
         match self {
-            Difficulty::Novice => 0.35,
-            Difficulty::Intermediate => 0.08,
+            Difficulty::Novice => 0.25,
+            Difficulty::Intermediate => 0.07,
             Difficulty::Master => 0.0,
         }
     }
@@ -128,21 +127,29 @@ struct Brain<'a> {
     view: &'a GameView,
     me: PlayerId,
     difficulty: Difficulty,
-    /// What a face-down card is worth on average.
+    /// What a face-down card is worth on average, and how much that varies.
     unknown: f64,
+    spread: f64,
+    /// Values a deck draw might turn up, with their counts.
+    draws: Vec<(i8, i64)>,
 }
 
 impl<'a> Brain<'a> {
     fn new(view: &'a GameView, me: PlayerId, difficulty: Difficulty) -> Self {
-        let unknown = match difficulty {
-            Difficulty::Master => counted_average(view),
-            _ => deck_average(view.rules.deck),
+        let draws = match difficulty {
+            Difficulty::Master => unseen(view),
+            _ => (Card::MIN_VALUE..=Card::MAX_VALUE)
+                .map(|v| (v, view.rules.deck.count_of(v) as i64))
+                .collect(),
         };
+        let (unknown, spread) = moments(&draws);
         Self {
             view,
             me,
             difficulty,
             unknown,
+            spread,
+            draws,
         }
     }
 
@@ -175,31 +182,57 @@ impl<'a> Brain<'a> {
             .best_swap(top)
             .map(|(_, gain)| gain)
             .unwrap_or(f64::MIN);
-        // A drawn card is worth about this much on average: its best swap, or nothing if we'd discard it.
-        let threshold = match self.difficulty {
-            Difficulty::Novice => 4.0,
-            Difficulty::Intermediate => 2.0,
-            Difficulty::Master => 1.5,
+        let take = match self.difficulty {
+            // Weigh the sure card against what a draw is worth on average, card by card. Drawing
+            // also turns up a card when we throw it away, so the sure card must clearly beat it.
+            Difficulty::Master => best >= self.draw_value() + 1.5,
+            // A drawn card is worth about this much on average: its best swap, or nothing if we'd discard it.
+            Difficulty::Intermediate => best >= 2.0 || (top <= 0 && best > 0.0),
+            Difficulty::Novice => best >= 4.0 || (top <= 0 && best > 0.0),
         };
-        if best >= threshold || (top <= 0 && best > 0.0) {
+        if take {
             Action::TakeDiscard
         } else {
             Action::DrawFromDeck
         }
     }
 
+    /// What drawing from the deck is expected to gain, playing each possible card as `place` would.
+    fn draw_value(&self) -> f64 {
+        let flip = self.best_flip().map(|(_, risk)| -risk);
+        let total = self.draws.iter().map(|(_, n)| *n).sum::<i64>() as f64;
+        self.draws
+            .iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|&(v, n)| {
+                let swap = self.best_swap(v).map(|(_, g)| g);
+                let gain = match (swap, flip) {
+                    (Some(g), Some(f)) if g >= self.keep_threshold() + f => g,
+                    (_, Some(f)) => f,
+                    (Some(g), None) => g,
+                    (None, None) => 0.0,
+                };
+                gain * n as f64 / total
+            })
+            .sum()
+    }
+
+    fn keep_threshold(&self) -> f64 {
+        match self.difficulty {
+            Difficulty::Novice => 0.5,
+            Difficulty::Intermediate => 1.0,
+            Difficulty::Master => 2.0,
+        }
+    }
+
     fn place(&self, value: i8, from: Source, options: &[Action]) -> Action {
         let swap = self.best_swap(value);
         let flip = self.best_flip();
-        let keep_threshold = match self.difficulty {
-            Difficulty::Novice => 0.5,
-            _ => 1.0,
-        };
         match (swap, flip, from) {
             (Some(((row, col), _)), _, Source::Discard) => Action::Swap { row, col },
             // A risky flip (going out into a doubling) raises the bar a flip has to clear.
             (Some(((row, col), gain)), Some((_, risk)), Source::Deck)
-                if gain >= keep_threshold - risk =>
+                if gain >= self.keep_threshold() - risk =>
             {
                 Action::Swap { row, col }
             }
@@ -228,7 +261,7 @@ impl<'a> Brain<'a> {
                 }
                 let mut gain = self.worth(cell) - f64::from(value);
                 gain += self.column_bonus(row, col, value);
-                gain -= self.going_out_risk(row, col);
+                gain -= self.going_out_risk(row, col, Some(value));
                 if best.is_none_or(|(_, g)| gain > g) {
                     best = Some(((row, col), gain));
                 }
@@ -245,17 +278,13 @@ impl<'a> Brain<'a> {
                 if self.grid()[row][col] != CellView::Hidden {
                     continue;
                 }
-                // Prefer columns that already hold a matching pair: the flip might complete it.
-                let mut score = -self.going_out_risk(row, col);
-                if self.difficulty != Difficulty::Novice {
-                    score += self.pair_in_column(row, col) * 0.5;
-                }
+                let score = -self.going_out_risk(row, col, None);
                 if best.is_none_or(|(_, s)| score > s) {
                     best = Some(((row, col), score));
                 }
             }
         }
-        best.map(|((row, col), _)| ((row, col), self.going_out_risk(row, col)))
+        best.map(|((row, col), _)| ((row, col), self.going_out_risk(row, col, None)))
     }
 
     /// Extra value from completing (or setting up) a column of matching cards.
@@ -274,68 +303,62 @@ impl<'a> Brain<'a> {
         match matching {
             // The column clears: we also shed the two cards already there.
             2 => f64::from(value) * 2.0 + f64::from(value),
-            1 if self.difficulty == Difficulty::Master && value > 0 => f64::from(value) * 0.4,
+            1 if self.difficulty == Difficulty::Master && value > 0 => f64::from(value) * 0.6,
             _ => 0.0,
         }
     }
 
-    fn pair_in_column(&self, row: usize, col: usize) -> f64 {
-        let values: Vec<i8> = (0..ROWS)
-            .filter(|&r| r != row)
-            .filter_map(|r| match self.grid()[r][col] {
-                CellView::Revealed { value } => Some(value),
-                _ => None,
-            })
-            .collect();
-        if values.len() == 2 && values[0] == values[1] && values[0] > 0 {
-            1.0
-        } else {
-            0.0
-        }
-    }
-
-    /// A Master won't turn up its last card when it would probably be doubled for it.
-    fn going_out_risk(&self, row: usize, col: usize) -> f64 {
-        if self.difficulty != Difficulty::Master
-            || !self.view.rules.finisher_penalty
-            || self.view.finisher.is_some()
-        {
+    /// The expected cost of turning up our last card at (row, col), as `placed` or as an unknown flip.
+    /// Only Master and Intermediate look ahead to the doubling.
+    fn going_out_risk(&self, row: usize, col: usize, placed: Option<i8>) -> f64 {
+        // Intermediate half-heeds the risk; Novice ignores it.
+        let weight = match self.difficulty {
+            Difficulty::Master => 1.0,
+            Difficulty::Intermediate => 0.5,
+            Difficulty::Novice => 0.0,
+        };
+        if weight == 0.0 || !self.view.rules.finisher_penalty || self.view.finisher.is_some() {
             return 0.0;
         }
         let hidden: Vec<(usize, usize)> = (0..ROWS)
             .flat_map(|r| (0..COLS).map(move |c| (r, c)))
             .filter(|&(r, c)| self.grid()[r][c] == CellView::Hidden)
             .collect();
-        let finishes = hidden.len() == 1 && hidden[0] == (row, col);
-        if !finishes {
+        if hidden.len() != 1 || hidden[0] != (row, col) {
             return 0.0;
         }
-        let mine: f64 = self.grid().iter().flatten().map(|c| self.worth(*c)).sum();
-        let lowest_other = self
-            .view
-            .players
-            .iter()
-            .filter(|p| p.id != self.me)
-            .map(|p| p.grid.iter().flatten().map(|c| self.worth(*c)).sum::<f64>())
-            .fold(f64::INFINITY, f64::min);
-        if mine > 0.0 && mine >= lowest_other - 2.0 {
-            mine.max(5.0)
-        } else {
-            0.0
+        let rest: f64 = (0..ROWS)
+            .flat_map(|r| (0..COLS).map(move |c| (r, c)))
+            .filter(|&rc| rc != (row, col))
+            .map(|(r, c)| self.worth(self.grid()[r][c]))
+            .sum();
+        let (mine, my_spread) = match placed {
+            Some(v) => (rest + f64::from(v), 0.0),
+            None => (rest + self.unknown, self.spread),
+        };
+        // Each rival gets one more turn, which usually swaps out their worst card.
+        let mut safe = 1.0;
+        for p in self.view.players.iter().filter(|p| p.id != self.me) {
+            let cells = p.grid.iter().flatten().filter(|c| **c != CellView::Empty);
+            let hidden = cells.clone().filter(|c| **c == CellView::Hidden).count() as f64;
+            let total: f64 = cells.clone().map(|c| self.worth(*c)).sum();
+            let worst = cells.map(|c| self.worth(*c)).fold(f64::MIN, f64::max);
+            let expected = total - (worst - LAST_TURN_CARD).max(0.0);
+            let spread = (hidden * self.spread + my_spread + LAST_TURN_SPREAD).sqrt();
+            // Ties double us too.
+            safe *= 1.0 - below((mine + 0.5 - expected) / spread);
         }
+        let doubled = 1.0 - safe;
+        doubled * mine.max(0.0) * weight
     }
 }
 
-fn deck_average(deck: DeckKind) -> f64 {
-    let (sum, count) = (Card::MIN_VALUE..=Card::MAX_VALUE).fold((0i64, 0usize), |(s, n), v| {
-        let k = deck.count_of(v);
-        (s + i64::from(v) * k as i64, n + k)
-    });
-    sum as f64 / count as f64
-}
+/// What a rival's last turn tends to put in place of their worst card.
+const LAST_TURN_CARD: f64 = 1.0;
+const LAST_TURN_SPREAD: f64 = 9.0;
 
-/// The average of cards not yet seen face up anywhere on the table.
-fn counted_average(view: &GameView) -> f64 {
+/// How many of each value haven't been seen face up anywhere on the table.
+fn unseen(view: &GameView) -> Vec<(i8, i64)> {
     let mut remaining: Vec<(i8, i64)> = (Card::MIN_VALUE..=Card::MAX_VALUE)
         .map(|v| (v, view.rules.deck.count_of(v) as i64))
         .collect();
@@ -357,13 +380,31 @@ fn counted_average(view: &GameView) -> f64 {
     if let PhaseView::Turn { held: Some(h), .. } = view.phase {
         seen(h.value);
     }
-    let count: i64 = remaining.iter().map(|(_, n)| n).sum();
-    if count == 0 {
-        return deck_average(view.rules.deck);
+    if remaining.iter().all(|(_, n)| *n == 0) {
+        return (Card::MIN_VALUE..=Card::MAX_VALUE)
+            .map(|v| (v, view.rules.deck.count_of(v) as i64))
+            .collect();
     }
     remaining
+}
+
+/// Mean and variance of a face-down card's value.
+fn moments(dist: &[(i8, i64)]) -> (f64, f64) {
+    let count = dist.iter().map(|(_, n)| *n).sum::<i64>() as f64;
+    let mean = dist
         .iter()
-        .map(|(v, n)| i64::from(*v) * n)
-        .sum::<i64>() as f64
-        / count as f64
+        .map(|(v, n)| f64::from(*v) * *n as f64)
+        .sum::<f64>()
+        / count;
+    let var = dist
+        .iter()
+        .map(|(v, n)| (f64::from(*v) - mean).powi(2) * *n as f64)
+        .sum::<f64>()
+        / count;
+    (mean, var)
+}
+
+/// Chance a normal variable falls below `x` standard deviations, by the logistic approximation.
+fn below(x: f64) -> f64 {
+    1.0 / (1.0 + (-1.702 * x).exp())
 }
