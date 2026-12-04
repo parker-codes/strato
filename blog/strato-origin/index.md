@@ -29,7 +29,11 @@ If you've never played, here's all you need for the rest of this post:
 - When someone has flipped their whole grid, everyone else gets **one last turn**. If the person who went out doesn't have the lowest score (and scored above zero), **their score doubles**. Going out early is a gamble.
 - Play rounds until someone reaches 100. **Lowest total wins.**
 
-![The Strato table on a phone: three opponents as avatars at the top, the deck and discard pile in the middle, a 2 in hand, and the choice between Keep + swap or Discard + flip above your own grid](images/table-phone.png)
+![The Strato table on a phone: Parker and two bots as avatars at the top, the deck and a 10 on the discard pile in the middle, a 2 in hand, and the choice between Keep + swap or Discard + flip above Parker's grid](images/table-phone.png)
+
+That doubling rule bites. In this round Parker went out first with 21, but the Master bot, Nova, finished on 2, so 21 became 42:
+
+![Round results: Nova wins the round with 2. A note reads "Parker went out but wasn't lowest: 21 → 42", and the standings show Nova 2, Kai 28, Parker 42](images/doubled.png)
 
 ## Chapter 1 (2022): a rules engine, and a shuffle that felt human
 
@@ -295,7 +299,13 @@ The feed slots each message between the moves it came after, so you can scroll b
 
 Then there were the moments worth keeping. Something wild would happen mid-game and I'd want a screenshot of it, or just to remember how it went, but there was never time to stop playing and grab one. By the end of the game, the details were gone.
 
-So now every finished game can be **watched back like a video**, with a seek bar split into rounds, play and pause, step forward and back, and 1×, 2× and 4× speed. The results screen shows how everyone's totals moved round by round, right above the Watch replay button.
+So now every finished game can be **watched back like a video**, with a seek bar split into rounds, play and pause, step forward and back, and 1×, 2× and 4× speed. Drag the bar and the table jumps to that moment, with a label showing the round and whose move it was:
+
+![Scrubbing a replay on a phone: dragging the seek bar forward through two rounds and back again, as the table, the scores and the line describing each move change with it](images/replay-scrub.gif)
+
+<!-- images/replay-scrub.mp4 is the same clip as a video: sharper and about a quarter of the size, if your blog can embed video. -->
+
+The results screen shows how everyone's totals moved round by round, right above the Watch replay button.
 
 ![Two phones. Left: the results of a three-round match, Parker and the Master bot Mira tied on 39, with a "How it unfolded" chart of everyone's totals per round above Watch replay. Right: the replay on the real table, partway through round 2, with a seek bar split into rounds and play, step and speed controls](images/match-over.png)
 
@@ -315,7 +325,7 @@ It would be easy to read this post as a feature list. That's not how it felt to 
 - **Small kindnesses.** It remembers your name. Other players' opening flips play quietly so they don't steal your attention. Nobody, bots included, can move until the deal animation finishes.
 - **Your history.** Stats and win streaks per player, a daily-deal streak, and a Share button for bragging.
 
-![Today's daily deal result: first place with 15 points against the two bots on 27 and 28, with Watch replay, Share and Play again](images/daily-results.png)
+![A daily deal result: Nova, the Master bot, wins with 12, Parker is second with 26 and Kai third with 38, with Watch replay, Share and Play again](images/daily-results.png)
 
 None of these show up in a list of features. All of them are why people keep playing.
 
@@ -329,6 +339,6 @@ None of these show up in a list of features. All of them are why people keep pla
 
 ## Play it
 
-Strato is free at **[strato.parker-codes.dev](https://strato.parker-codes.dev)**. Try today's daily deal and see if you can beat my score. Or grab a few friends, tap **Create game**, and share the code.
+Strato is free at **[strato.parker-codes.dev](https://strato.parker-codes.dev)**. Try today's daily deal and see if you can beat the Master bot. Or grab a few friends, tap **Create game**, and share the code.
 
 <!-- TODO(Parker): sign-off, and a link to the source if you want to share it. -->
