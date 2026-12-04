@@ -55,7 +55,7 @@ So I wrote down what my hands actually do:
 1. **Cut the deck roughly in half.** Not exactly in half: somewhere within 10% of the middle.
 2. **Riffle the halves together.** Your thumbs don't alternate perfectly; one to three cards drop from each side at a time.
 3. **Do that a few times.** Somewhere between four and seven.
-4. **Then a few random swaps**, until it feels right.
+4. **Then a few random card swaps**, until it "feels" right.
 
 Here's the 2022 code, lightly condensed, with a few comments added for this post. The doc comment and its emoji are original:
 
