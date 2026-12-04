@@ -2,7 +2,7 @@
 	import { fly } from 'svelte/transition';
 	import type { GameView, RoundResult } from '../engine/types';
 	import ScoreChart from './ScoreChart.svelte';
-	import { avatarColor, joinNames, ordinal, standings } from '../game/logic';
+	import { avatarColor, joinNames, namesWith, ordinal, standings } from '../game/logic';
 
 	interface Props {
 		view: GameView;
@@ -62,7 +62,7 @@
 			? 'Everyone ties!'
 			: winners.length > 1
 				? `${joinNames(winners.map((w) => w.name))} tie!`
-				: `${winners[0]?.name ?? ''} wins!`
+				: `${namesWith([winners[0]?.name ?? ''], 'wins', 'win')}!`
 	);
 	const rows = $derived(standings(view));
 	let primary = $state<HTMLButtonElement>();

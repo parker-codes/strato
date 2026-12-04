@@ -41,7 +41,7 @@ import {
 	type TalkLine
 } from '../net/protocol';
 import { archiveEntry, archiveGame, gameId, listGames, type ArchivedGame } from './archive';
-import { dealDuration, focusPlayer, faceUpCount } from './logic';
+import { dealDuration, focusPlayer, faceUpCount, namesWith } from './logic';
 import { ReplayPlayer } from './replay.svelte';
 import {
 	EMPTY_STATS,
@@ -1753,8 +1753,8 @@ export class GameStore {
 					break;
 				}
 				case 'first_player_chosen':
-					this.showToast(`${this.name(e.player)} goes first`, 'sky');
-					this.note(`${this.name(e.player)} goes first`);
+					this.showToast(`${namesWith([this.name(e.player)], 'goes', 'go')} first`, 'sky');
+					this.note(`${namesWith([this.name(e.player)], 'goes', 'go')} first`);
 					break;
 				case 'turn_started':
 					this.mode = 'swap';

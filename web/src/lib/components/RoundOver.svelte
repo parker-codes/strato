@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { fly } from 'svelte/transition';
 	import type { GameView, RoundResult } from '../engine/types';
-	import { avatarColor, joinNames, roundLeaders } from '../game/logic';
+	import { avatarColor, namesWith, roundLeaders } from '../game/logic';
 	import Grid from './Grid.svelte';
 
 	interface Props {
@@ -15,7 +15,7 @@
 	let { view, result, waitingFor = null, onnext }: Props = $props();
 
 	const leaders = $derived(roundLeaders(result));
-	const leaderNames = $derived(joinNames(leaders.map((id) => view.players[id].name)));
+	const leaderNames = $derived(leaders.map((id) => view.players[id].name));
 	const best = $derived(result.scored[leaders[0]]);
 	const finisher = $derived(result.finisher !== null ? view.players[result.finisher] : null);
 	const ordered = $derived(
@@ -36,7 +36,7 @@
 	<div class="panel">
 		<span class="eyebrow">Round {result.round} results</span>
 		<h1 id="round-title">
-			{leaders.length > 1 ? `${leaderNames} tie the round` : `${leaderNames} wins the round`}
+			{leaders.length > 1 ? namesWith(leaderNames, 'ties', 'tie') : namesWith(leaderNames, 'wins', 'win')} the round
 		</h1>
 		<p class="sub">Lowest score: {best}</p>
 

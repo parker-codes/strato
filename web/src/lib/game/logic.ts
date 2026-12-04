@@ -40,6 +40,20 @@ export function joinNames(names: string[]): string {
 	return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The verb form to follow `names`: plural for several people, and for "You" (the daily deal's name
+ * for someone who hasn't saved one), so it reads "You win!" rather than "You wins!".
+ */
+export function verbFor(names: string[], singular: string, plural: string): string {
+	const you = names.length === 1 && names[0].trim().toLowerCase() === 'you';
+	return names.length > 1 || you ? plural : singular;
+}
+
+/** "Parker wins", "You win", "Parker and Mira win". */
+export function namesWith(names: string[], singular: string, plural: string): string {
+	return `${joinNames(names)} ${verbFor(names, singular, plural)}`;
+}
+
 export const AVATAR_COLORS = [
 	'#38BDF8',
 	'#7C83F7',
@@ -177,11 +191,11 @@ export function narrate(step: ReplayStep, before: GameView): string {
 	const cleared = find('column_cleared');
 	if (cleared) line += ` · cleared ${cleared.value}s`;
 	const first = find('first_player_chosen');
-	if (first) line += ` · ${name(first.player)} goes first`;
+	if (first) line += ` · ${namesWith([name(first.player)], 'goes', 'go')} first`;
 	if (find('last_round_started')) line += ' · last round';
 	const ended = find('round_ended');
 	if (ended && step.action.type !== 'end_match') line += ` · round ${ended.result.round} over`;
 	const won = find('match_ended');
-	if (won && won.winners.length) line += ` · ${joinNames(won.winners.map(name))} ${won.winners.length > 1 ? 'win' : 'wins'}`;
+	if (won && won.winners.length) line += ` · ${namesWith(won.winners.map(name), 'wins', 'win')}`;
 	return line;
 }

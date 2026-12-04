@@ -4,7 +4,7 @@ import { sfx } from '../audio/sfx';
 import { Replay, type GameView, type PlayerId, type ReplayStep } from '../engine';
 import { isTalkLine, type TalkLine } from '../net/protocol';
 import type { ArchivedGame } from './archive';
-import { focusPlayer, narrate } from './logic';
+import { focusPlayer, namesWith, narrate } from './logic';
 import type { Bubble, Clearing, Motion, TableSource, Toast } from './store.svelte';
 import { addBurst, BURST_MS, type Burst } from './talk';
 
@@ -246,7 +246,7 @@ export class ReplayPlayer implements TableSource {
 					break;
 				}
 				case 'first_player_chosen':
-					this.showToast(`${before.players[e.player]?.name} goes first`, 'sky');
+					this.showToast(`${namesWith([before.players[e.player]?.name ?? ''], 'goes', 'go')} first`, 'sky');
 					break;
 				case 'deck_reshuffled':
 					this.showToast('Deck reshuffled', 'sky');
