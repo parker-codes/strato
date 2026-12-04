@@ -32,7 +32,7 @@ That doubling rule bites. In this round Parker went out first with 21, but the M
 
 ![Round results: Nova wins the round with 2. A note reads "Parker went out but wasn't lowest: 21 → 42", and the standings show Nova 2, Kai 28, Parker 42](images/doubled.png)
 
-## Chapter 1 (2022): a rules engine, and a shuffle that felt human
+## Chapter 1 (2022): the game engine, and a shuffle algorithm that felt human
 
 In 2022 I was itching to build something real in Rust. A card game felt like the perfect fit: lots of rules, lots of state, and a type system that could make illegal moves hard to even express.
 
