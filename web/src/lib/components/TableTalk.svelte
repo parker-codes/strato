@@ -77,14 +77,12 @@
 							>
 						</li>
 					{:else}
-						<li class="said them">
+						<li class="react">
+							<span class="who">{game.name(r.seat)}</span>
 							<span class="avatar" style="background: {avatarColor(r.seat)}" aria-hidden="true"
 								><PlayerIcon bot={isBot(r.seat)} /></span
 							>
-							<span class="body">
-								<span class="who">{game.name(r.seat)}</span>
-								<span class="emoji">{r.emoji}{#if r.count > 1}<small>×{r.count}</small>{/if}</span>
-							</span>
+							<span class="emoji">{r.emoji}{#if r.count > 1}<small>×{r.count}</small>{/if}</span>
 						</li>
 					{/if}
 				{/each}
@@ -219,8 +217,23 @@
 	}
 
 	.emoji {
+		display: inline-flex;
+		align-items: center;
 		font-size: 28px;
 		line-height: 1.1;
+	}
+
+	/* Name above, the emoji centred on the avatar beside it. */
+	.react {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		align-items: center;
+		column-gap: 8px;
+		row-gap: 3px;
+	}
+
+	.react .who {
+		grid-column: 2;
 	}
 
 	.emoji small {
