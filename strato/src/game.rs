@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::bot::Difficulty;
 use crate::card::Card;
 use crate::error::{RuleError, SetupError};
+use crate::replay::{Move, Record};
 use crate::rules::{Rules, MAX_PLAYERS, MIN_PLAYERS};
 use crate::spread::{positions, Spread, SPREAD_SIZE};
 
@@ -200,6 +201,9 @@ pub struct Game {
     #[serde(default)]
     pub(crate) ended_early: bool,
     pub(crate) rng: ChaCha8Rng,
+    /// The first deal and every move since, for replays. Games saved before logs existed have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) record: Option<Box<Record>>,
 }
 
 impl Game {
@@ -207,6 +211,7 @@ impl Game {
     pub fn new(names: Vec<String>, rules: Rules, seed: u64) -> Result<Self, SetupError> {
         let mut game = Self::empty(names, rules, seed)?;
         game.start_round(&mut Vec::new());
+        game.start_record();
         Ok(game)
     }
 
@@ -236,6 +241,7 @@ impl Game {
             game.players.shuffle(&mut game.rng);
         }
         game.start_round(&mut Vec::new());
+        game.start_record();
         Ok(game)
     }
 
@@ -291,6 +297,12 @@ impl Game {
         if self.players.iter().any(|p| p.total.abs() > 1_000_000) {
             return corrupt("a total is out of range");
         }
+        if let Some(record) = &self.record {
+            record.validate()?;
+            if record.start.players.len() != n {
+                return corrupt("the move log is for another table");
+            }
+        }
         let held = matches!(
             self.phase,
             Phase::Turn {
@@ -303,6 +315,15 @@ impl Game {
             return corrupt("cards are missing or duplicated");
         }
         Ok(())
+    }
+
+    /// Starts the move log from the game as it stands; any earlier log is dropped.
+    pub(crate) fn start_record(&mut self) {
+        self.record = None;
+        self.record = Some(Box::new(Record {
+            start: self.clone(),
+            moves: Vec::new(),
+        }));
     }
 
     /// True when the match was stopped with [`Action::EndMatch`] rather than reaching the target score.
@@ -339,6 +360,7 @@ impl Game {
             winners: Vec::new(),
             ended_early: false,
             rng: ChaCha8Rng::seed_from_u64(seed),
+            record: None,
         })
     }
 
@@ -370,6 +392,9 @@ impl Game {
         let mut next = self.clone();
         let mut events = Vec::new();
         next.run(player, action, &mut events)?;
+        if let Some(record) = next.record.as_mut() {
+            record.moves.push(Move { player, action });
+        }
         *self = next;
         Ok(events)
     }

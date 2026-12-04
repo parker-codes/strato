@@ -1,5 +1,5 @@
-import init, { WasmGame } from './pkg/strato.js';
-import type { Action, Difficulty, EngineError, GameEvent, GameView, PlayerId, Setup } from './types';
+import init, { WasmGame, WasmReplay } from './pkg/strato.js';
+import type { Action, Difficulty, EngineError, GameEvent, GameView, PlayerId, ReplayStep, Setup } from './types';
 
 export * from './types';
 
@@ -75,12 +75,48 @@ export class Engine {
 		}
 	}
 
-		legalActions(): [PlayerId, Action][] {
+	legalActions(): [PlayerId, Action][] {
 		return JSON.parse(this.game.legal_actions());
 	}
 
 	save(): string {
 		return this.game.save();
+	}
+}
+
+/** A finished game that can be shown at any frame. Frame `k` is the table after `k` moves. */
+export class Replay {
+	/** The frame where each round's deal is on the table. */
+	readonly rounds: number[];
+	readonly length: number;
+
+	private constructor(private replay: WasmReplay) {
+		this.rounds = JSON.parse(replay.rounds());
+		this.length = replay.len();
+	}
+
+	/** null when the save kept no move log (games from before replays existed). */
+	static load(saved: string): Replay | null | EngineError {
+		try {
+			const replay = WasmReplay.load(saved);
+			return replay ? new Replay(replay) : null;
+		} catch (e) {
+			return parseError(e);
+		}
+	}
+
+	view(frame: number): GameView {
+		return JSON.parse(this.replay.view_at(frame));
+	}
+
+	/** The move from `index` to `index + 1`. */
+	step(index: number): ReplayStep | null {
+		const json = this.replay.step(index);
+		return json ? (JSON.parse(json) as ReplayStep) : null;
+	}
+
+	free() {
+		this.replay.free();
 	}
 }
 

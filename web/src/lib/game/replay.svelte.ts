@@ -1,0 +1,224 @@
+// Plays a finished game back on the real table, like a video: seek anywhere, or play move by move.
+
+import { sfx } from '../audio/sfx';
+import { Replay, type GameView, type PlayerId, type ReplayStep } from '../engine';
+import type { ArchivedGame } from './archive';
+import { focusPlayer, narrate } from './logic';
+import type { Clearing, Motion, TableSource, Toast } from './store.svelte';
+
+export const SPEEDS = [1, 2, 4] as const;
+
+let nextId = 1;
+
+/** How long a step stays on screen at 1×, so the table reads like the game did. */
+function pause(step: ReplayStep | null): number {
+	if (!step) return 900;
+	if (step.events.some((e) => e.type === 'round_ended' || e.type === 'match_ended')) return 2400;
+	if (step.events.some((e) => e.type === 'column_cleared')) return 1700;
+	if (step.action.type === 'draw_from_deck' || step.action.type === 'take_discard') return 800;
+	if (step.action.type === 'start_next_round') return 1400;
+	return 1100;
+}
+
+export class ReplayPlayer implements TableSource {
+	readonly entry: ArchivedGame;
+	readonly rounds: number[];
+	/** The last frame; frame k is the table after k moves. */
+	readonly last: number;
+
+	frame = $state(0);
+	playing = $state(false);
+	speed = $state<(typeof SPEEDS)[number]>(1);
+	view = $state<GameView>() as GameView;
+	focus = $state<PlayerId | null>(null);
+	/** What the move that led to this frame did. */
+	caption = $state('');
+	toast = $state<Toast | null>(null);
+	clearing = $state<Clearing[]>([]);
+	banner = $state<{ title: string; sub: string } | null>(null);
+
+	// The table's live-game state, fixed for a replay: nothing is dealt, held up or tappable.
+	readonly busy = false;
+	readonly dealing = false;
+	readonly mode = 'swap' as const;
+	readonly canAct = false;
+	readonly online = null;
+	readonly deal = 0;
+	readonly dealAt = 0;
+	onMotion: ((motion: Motion) => void) | null = null;
+
+	private replay: Replay;
+	private timer: ReturnType<typeof setTimeout> | undefined;
+	private toastTimer: ReturnType<typeof setTimeout> | undefined;
+	private bannerTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Throws when the game can't be replayed; `ReplayPlayer.open` checks first. */
+	private constructor(entry: ArchivedGame, replay: Replay) {
+		this.entry = entry;
+		this.replay = replay;
+		this.rounds = replay.rounds;
+		this.last = replay.length;
+		this.show(0);
+	}
+
+	/** null when this game kept no move log or its save is damaged. */
+	static open(entry: ArchivedGame): ReplayPlayer | null {
+		const replay = Replay.load(entry.save);
+		if (!replay || !(replay instanceof Replay)) return null;
+		return new ReplayPlayer(entry, replay);
+	}
+
+	isBot(player: PlayerId | null | undefined): boolean {
+		return player !== null && player !== undefined && !!this.view.players[player]?.bot;
+	}
+
+	/** The seats this device played are the ones the table kept its big grid on. */
+	isHere(player: PlayerId): boolean {
+		return this.entry.mine.includes(player);
+	}
+
+	get homeSeat(): PlayerId | null {
+		return this.entry.mine[0] ?? null;
+	}
+
+	/** The round a frame belongs to, 0-based. */
+	roundOf(frame: number): number {
+		let r = 0;
+		while (r + 1 < this.rounds.length && this.rounds[r + 1] <= frame) r++;
+		return r;
+	}
+
+	/** Jumps to a frame with no animation, as dragging the seek bar does. */
+	seek(frame: number) {
+		this.stopTimer();
+		this.playing = false;
+		this.show(Math.max(0, Math.min(this.last, Math.round(frame))));
+	}
+
+	/** One move forward, animated as it was played. Returns false at the end. */
+	next(): boolean {
+		if (this.frame >= this.last) return false;
+		const step = this.replay.step(this.frame);
+		const before = this.view;
+		this.show(this.frame + 1, step, before);
+		if (step) this.animate(step, before);
+		return true;
+	}
+
+	prev() {
+		this.seek(this.frame - 1);
+	}
+
+	play() {
+		if (this.frame >= this.last) this.show(0);
+		this.playing = true;
+		this.schedule(450);
+	}
+
+	pause() {
+		this.playing = false;
+		this.stopTimer();
+	}
+
+	toggle() {
+		if (this.playing) this.pause();
+		else this.play();
+	}
+
+	cycleSpeed() {
+		this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length];
+		if (this.playing) this.schedule(200);
+	}
+
+	destroy() {
+		this.pause();
+		clearTimeout(this.toastTimer);
+		clearTimeout(this.bannerTimer);
+		this.replay.free();
+	}
+
+	private schedule(delay: number) {
+		this.stopTimer();
+		this.timer = setTimeout(() => {
+			if (!this.playing) return;
+			if (!this.next()) {
+				this.playing = false;
+				return;
+			}
+			this.schedule(pause(this.replay.step(this.frame - 1)) / this.speed);
+		}, delay / this.speed);
+	}
+
+	private stopTimer() {
+		clearTimeout(this.timer);
+	}
+
+	/** Puts a frame on the table. `step` and `before` save looking them up again when known. */
+	private show(frame: number, step?: ReplayStep | null, before?: GameView) {
+		const prevFocus = this.focus;
+		this.frame = frame;
+		this.view = this.replay.view(frame);
+		this.clearing = [];
+		if (frame === 0) {
+			this.caption = '';
+			this.focus = focusPlayer(this.view);
+			return;
+		}
+		step ??= this.replay.step(frame - 1);
+		before ??= this.replay.view(frame - 1);
+		this.caption = step ? narrate(step, before) : '';
+		// The grid stays with whoever just moved, as it did in the game before it changed hands.
+		const dealt = step?.action.type === 'start_next_round' || step?.action.type === 'end_match';
+		this.focus = dealt || !step ? (focusPlayer(this.view) ?? prevFocus) : step.player;
+	}
+
+	/** Cards fly, columns pop and sounds play as they did at the table. */
+	private animate(step: ReplayStep, before: GameView) {
+		const held = before.phase.phase === 'turn' ? before.phase.held : null;
+		for (const e of step.events) {
+			switch (e.type) {
+				case 'card_flipped':
+					sfx.flip();
+					break;
+				case 'drew_from_deck':
+				case 'took_discard':
+					sfx.slide();
+					this.onMotion?.({ kind: 'draw', from: e.type === 'drew_from_deck' ? 'deck' : 'discard', value: e.value });
+					break;
+				case 'swapped':
+					sfx.place();
+					this.onMotion?.({ kind: 'swap', player: e.player, row: e.row, col: e.col, placed: e.placed, discarded: e.discarded });
+					break;
+				case 'discarded_held':
+					sfx.slide();
+					this.onMotion?.({ kind: 'discard', value: held?.value ?? e.value });
+					break;
+				case 'column_cleared': {
+					const id = nextId++;
+					this.clearing = [...this.clearing, { id, player: e.player, col: e.col, value: e.value }];
+					sfx.columnClear();
+					this.showToast(`${before.players[e.player]?.name} cleared ${e.value}s`, 'coral');
+					break;
+				}
+				case 'first_player_chosen':
+					this.showToast(`${before.players[e.player]?.name} goes first`, 'sky');
+					break;
+				case 'deck_reshuffled':
+					this.showToast('Deck reshuffled', 'sky');
+					break;
+				case 'last_round_started':
+					sfx.lastRound();
+					clearTimeout(this.bannerTimer);
+					this.banner = { title: 'Last round', sub: `${before.players[e.finisher]?.name} went out` };
+					this.bannerTimer = setTimeout(() => (this.banner = null), 2000 / this.speed);
+					break;
+			}
+		}
+	}
+
+	private showToast(text: string, tone: Toast['tone']) {
+		clearTimeout(this.toastTimer);
+		this.toast = { id: nextId++, text, tone };
+		this.toastTimer = setTimeout(() => (this.toast = null), 2000 / this.speed);
+	}
+}

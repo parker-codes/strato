@@ -32,7 +32,9 @@ import {
 	type LobbySeat,
 	type Message
 } from '../net/protocol';
+import { archiveEntry, archiveGame, listGames, type ArchivedGame } from './archive';
 import { dealDuration, focusPlayer, faceUpCount } from './logic';
+import { ReplayPlayer } from './replay.svelte';
 import {
 	EMPTY_STATS,
 	cleanStats,
@@ -93,6 +95,29 @@ export type Motion =
 	| { kind: 'draw'; from: 'deck' | 'discard'; value: number }
 	| { kind: 'swap'; player: PlayerId; row: number; col: number; placed: number; discarded: number }
 	| { kind: 'discard'; value: number };
+
+/** What the table reads to draw itself: the live game (the store) or a replay of a finished one. */
+export interface TableSource {
+	readonly view: GameView | null;
+	/** Whose grid is on screen. */
+	readonly focus: PlayerId | null;
+	readonly busy: boolean;
+	readonly dealing: boolean;
+	readonly deal: number;
+	readonly dealAt: number;
+	readonly mode: 'swap' | 'flip';
+	readonly toast: Toast | null;
+	readonly clearing: Clearing[];
+	readonly banner: { title: string; sub: string } | null;
+	readonly canAct: boolean;
+	readonly online: Online | null;
+	onMotion: ((motion: Motion) => void) | null;
+	isBot(player: PlayerId | null | undefined): boolean;
+	/** Someone holding this device plays this seat. */
+	isHere(player: PlayerId): boolean;
+	/** The seat the big grid rests on when every grid is on screen. */
+	readonly homeSeat: PlayerId | null;
+}
 
 export interface Settings {
 	muted: boolean;
@@ -197,6 +222,10 @@ export class GameStore {
 	online = $state<Online | null>(null);
 	/** A guest's last online game, offered as "Rejoin" on the home screen. */
 	rejoin = $state<{ code: string; name: string } | null>(null);
+	/** A finished game being watched back, shown over whatever screen is underneath. */
+	replay = $state<ReplayPlayer | null>(null);
+	/** The last few finished games on this device, newest first. */
+	recent = $state<ArchivedGame[]>([]);
 	/** A guest sent a move and is waiting for the host to apply it. */
 	private pending = $state(false);
 	private room: Room | null = null;
@@ -232,6 +261,15 @@ export class GameStore {
 		return player !== null && player !== undefined && !!this.view?.players[player]?.bot;
 	}
 
+	isHere(player: PlayerId): boolean {
+		return this.online ? this.online.mine.includes(player) : !this.isBot(player);
+	}
+
+	get homeSeat(): PlayerId | null {
+		if (this.online) return this.online.me;
+		return this.view?.players.find((p) => p.bot === null)?.id ?? null;
+	}
+
 	/** Whether the person holding this device may act on the grid on screen right now. */
 	get canAct(): boolean {
 		if (this.busy || this.dealing || this.pending || this.focus === null) return false;
@@ -261,6 +299,7 @@ export class GameStore {
 		this.watchInstall();
 		this.hasSave = read<Saved>(SAVE_KEY) !== null;
 		this.rejoin = read<{ code: string; name: string }>(GUEST_KEY);
+		void listGames(PROFILE).then((games) => (this.recent = games));
 		const title = document.title;
 		addEventListener('visibilitychange', () => {
 			if (!document.hidden) document.title = title;
@@ -445,6 +484,62 @@ export class GameStore {
 
 	name(player: PlayerId): string {
 		return this.view?.players[player]?.name ?? `Player ${player + 1}`;
+	}
+
+	// ---- replays ----
+
+	/** The finished game on the table, ready to archive or replay; null if it kept no move log. */
+	private finishedGame(): ArchivedGame | null {
+		// Guests have no engine of their own; the host's backup of the whole game has the log.
+		const save = this.online?.role === 'guest' ? this.backup : (this.engine?.save() ?? null);
+		if (!save || !this.view) return null;
+		const mine = this.online
+			? this.online.mine
+			: this.view.players.flatMap((p) => (p.bot === null ? [p.id] : []));
+		return archiveEntry(save, this.view, this.history, mine, this.daily, this.online !== null);
+	}
+
+	/** Watches a finished game back: one from Recent games, or the one just played. */
+	openReplay(entry: ArchivedGame | null = null): boolean {
+		const game = entry ?? this.finishedGame();
+		const player = game ? ReplayPlayer.open(game) : null;
+		if (!player) {
+			this.showToast("This game can't be replayed", 'plain');
+			return false;
+		}
+		this.replay?.destroy();
+		this.replay = player;
+		this.setWatching(true);
+		return true;
+	}
+
+	closeReplay() {
+		this.replay?.destroy();
+		this.replay = null;
+		this.setWatching(false);
+	}
+
+	private async archive() {
+		const entry = this.finishedGame();
+		if (entry) this.recent = await archiveGame(entry, PROFILE);
+	}
+
+	/** Online, lets the others see who's still watching the replay rather than ready to play. */
+	private setWatching(on: boolean) {
+		const online = this.online;
+		if (!online) return;
+		if (online.role === 'guest') {
+			if (this.hostPeer) this.room?.send({ t: 'watching', on }, this.hostPeer);
+			return;
+		}
+		online.seats = online.seats.map((s) => (s.host ? { ...s, watching: on } : s));
+		this.broadcastSeats();
+	}
+
+	/** Host: seats changed outside a move; tell everyone. */
+	private broadcastSeats() {
+		if (this.online?.status === 'lobby') this.broadcastLobby();
+		else this.sendConnected();
 	}
 
 	// ---- online play: one device hosts and runs the engine; the others send moves and show what it sends ----
@@ -783,6 +878,13 @@ export class GameStore {
 			this.persist();
 			return;
 		}
+		if (m.t === 'watching') {
+			const key = this.peerKey.get(peer);
+			if (!key) return;
+			online.seats = online.seats.map((s) => (s.key === key ? { ...s, watching: m.on } : s));
+			this.broadcastSeats();
+			return;
+		}
 		if (m.t === 'act') {
 			const key = this.peerKey.get(peer);
 			const seat = key ? this.seatFor(key) : null;
@@ -813,7 +915,7 @@ export class GameStore {
 		this.challenges.delete(peer);
 		// A guest who reloaded is already back on a new connection; the old one closing changes nothing.
 		if (!key || [...this.peerKey.values()].includes(key)) return;
-		online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: false } : s));
+		online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: false, watching: false } : s));
 		if (online.status === 'lobby') this.broadcastLobby();
 		else {
 			this.mapSeats();
@@ -936,6 +1038,7 @@ export class GameStore {
 				this.view = m.view;
 				this.log = m.log;
 				this.history = m.history;
+				if (this.replay) this.room?.send({ t: 'watching', on: true }, peer);
 				if (m.view.phase.phase === 'flip_to_start' && m.view.players.every((p) => faceUpCount(p.grid) === 0)) {
 					this.beginDeal();
 				}
@@ -1432,6 +1535,7 @@ export class GameStore {
 			if (me) next = recordDaily(next, this.daily, { score: me.total, won: view.winners.includes(me.id) });
 		}
 		this.saveStats(next);
+		void this.archive();
 	}
 
 	private emit(motion: Motion) {

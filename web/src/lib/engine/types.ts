@@ -81,6 +81,13 @@ export type GameEvent =
 	| { type: 'round_ended'; result: RoundResult }
 	| { type: 'match_ended'; winners: PlayerId[] };
 
+/** One move of a replay: who made it, what it was, and what happened. */
+export interface ReplayStep {
+	player: PlayerId;
+	action: Action;
+	events: GameEvent[];
+}
+
 export interface EngineError {
 	code: string;
 	message: string;

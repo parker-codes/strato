@@ -88,6 +88,12 @@ One device hosts and runs the engine. Everyone else is a guest: their device sen
 
 The daily deal seeds the engine with `dailySeed(date)` (FNV-1a of the local date), so every device deals the same cards that day. Seating is fixed: you, then a Master bot, then an Intermediate bot, with deterministic bot seeds. It's a single round: once the round ends the store quietly ends the match, so the recap leads straight to the results. Only the first finished attempt each day is recorded, which feeds the daily streak. The results screen offers Share (the share sheet, or the clipboard where sharing isn't available).
 
+### Replays
+
+The engine keeps a move log on every game: the table as first dealt (`record.start`) plus each accepted move, packed as short strings (`"2s13"`: seat, action, row, column). It travels inside the save, so an online host's backups carry it to guests too. `strato::Replay` rebuilds any frame from it, with checkpoints every 32 moves so seeking stays quick; frame k is the table after k moves. Saves from before the log existed load fine and just can't be replayed.
+
+When a match ends, the store files it in IndexedDB (`src/lib/game/archive.ts`, database `strato`, store `games`), keeping the newest 10, daily deals included. Its id hashes the first deal, so the same game saved twice is kept once. `ReplayPlayer` (`replay.svelte.ts`) implements the same `TableSource` the live store does, so `Table.svelte` draws a replay exactly as that device saw the game, with `ReplayBar` as the seek bar and controls. Online, watching a replay never leaves the room: the guest sends `{t:'watching'}`, seats show a "replay" tag, and if the host deals again the bar offers Join.
+
 To test the service worker, run the production build with the `web-preview` launch config (`pnpm build && pnpm preview`). The dev server doesn't exercise it.
 
 Layout is CSS-only and sized from the viewport (`--cw`, `--ow`, `--pw` card widths), so phones, foldables and desktops fit without scrolling. Below 700px wide, other players are avatars you can tap to see their grid; at 700px and wider, their grids are shown across the top.

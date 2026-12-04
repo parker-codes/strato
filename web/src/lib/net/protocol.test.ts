@@ -75,6 +75,8 @@ describe('message validation', () => {
 		expect(isMessage(null)).toBe(false);
 		expect(isMessage('hello')).toBe(false);
 		expect(isMessage({ t: 'boom' })).toBe(false);
+		expect(isMessage({ t: 'watching', on: true })).toBe(true);
+		expect(isMessage({ t: 'watching', on: 'yes' })).toBe(false);
 		expect(isMessage({ t: 'hello', pub: 'nope', sig: 'x', name: 'x' })).toBe(false);
 		expect(isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: {}, events: [] })).toBe(false);
 		expect(isMessage({ t: 'act', action: 'swap' })).toBe(false);

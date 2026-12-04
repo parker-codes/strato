@@ -1,7 +1,7 @@
 //! A thin JSON-in, JSON-out wrapper so the web app can drive [`strato::Game`].
 
 use serde::{Deserialize, Serialize};
-use strato::{Action, Difficulty, Game, PlayerId, Rules, Seat};
+use strato::{Action, Difficulty, Game, PlayerId, Replay, Rules, Seat};
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize)]
@@ -125,6 +125,51 @@ impl WasmGame {
     }
 }
 
+/// Builds a replay from a save; `Ok(None)` when the game kept no log.
+fn parse_replay(saved: &str) -> Result<Option<Replay>, String> {
+    let game = parse_save(saved)?;
+    Replay::new(&game).transpose().map_err(|e| e.to_string())
+}
+
+/// A finished game, to be shown at any point. Frame `k` is the table after `k` moves.
+#[wasm_bindgen]
+pub struct WasmReplay {
+    inner: Replay,
+}
+
+#[wasm_bindgen]
+impl WasmReplay {
+    /// Takes a [`WasmGame::save`]. Returns `undefined` when the game kept no move log;
+    /// throws `{ code, message }` when the save or its log is damaged.
+    pub fn load(saved: &str) -> Result<Option<WasmReplay>, JsValue> {
+        let inner = parse_replay(saved).map_err(|e| error("bad_save", e))?;
+        Ok(inner.map(|inner| WasmReplay { inner }))
+    }
+
+    /// The number of moves, which is also the last frame.
+    pub fn len(&self) -> usize {
+        self.inner.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+
+    pub fn view_at(&self, frame: usize) -> String {
+        to_json(&self.inner.view_at(frame))
+    }
+
+    /// `{ player, action, events }` for the move from frame `index` to `index + 1`, or `undefined`.
+    pub fn step(&self, index: usize) -> Option<String> {
+        self.inner.step(index).map(to_json)
+    }
+
+    /// The frame each round's deal is on the table, as a JSON array.
+    pub fn rounds(&self) -> String {
+        to_json(&self.inner.rounds())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +186,23 @@ mod tests {
             .apply(0, r#"{"type":"flip_to_start","row":0,"col":0}"#)
             .unwrap_or_else(|_| panic!("flip failed"));
         assert!(events.contains("card_flipped"));
+    }
+
+    #[test]
+    fn replays_a_saved_game() {
+        let mut game = WasmGame::new(r#"{"names":["A","B"],"seed":7}"#)
+            .unwrap_or_else(|_| panic!("setup failed"));
+        game.apply(1, r#"{"type":"flip_to_start","row":2,"col":3}"#)
+            .unwrap_or_else(|_| panic!("flip failed"));
+        let replay = parse_replay(&game.save())
+            .unwrap()
+            .expect("new games keep a log");
+        assert_eq!(replay.len(), 1);
+        assert_eq!(to_json(&replay.view_at(1)), game.view());
+
+        let mut old: serde_json::Value = serde_json::from_str(&game.save()).unwrap();
+        old.as_object_mut().unwrap().remove("record");
+        assert!(parse_replay(&old.to_string()).unwrap().is_none());
     }
 
     fn tampered(edit: impl FnOnce(&mut serde_json::Value)) -> bool {

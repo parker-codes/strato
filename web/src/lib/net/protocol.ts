@@ -15,12 +15,16 @@ export interface LobbySeat {
 	standIn?: boolean;
 	/** A person playing on the host's own device, passing it round like pass-and-play. */
 	local?: boolean;
+	/** Watching the last game's replay rather than at the table. */
+	watching?: boolean;
 }
 
 export type ToHost =
 	/** Signs the host's one-time challenge, proving the device holds the key for its seat. */
 	| { t: 'hello'; pub: JsonWebKey; sig: string; name: string }
-	| { t: 'act'; action: Action };
+	| { t: 'act'; action: Action }
+	/** The guest opened or closed a replay, so the table can show they're not ready yet. */
+	| { t: 'watching'; on: boolean };
 
 /** Everything a guest needs to take over as host if this one disappears. */
 interface Shared {
@@ -112,7 +116,7 @@ function isKey(k: unknown): k is JsonWebKey {
 	return !!j && typeof j === 'object' && typeof j.x === 'string' && typeof j.y === 'string';
 }
 
-const TYPES = new Set(['hello', 'act', 'host', 'lobby', 'sync', 'update', 'nope', 'closed']);
+const TYPES = new Set(['hello', 'act', 'watching', 'host', 'lobby', 'sync', 'update', 'nope', 'closed']);
 const MAX_SEATS = 8;
 
 /** At most 8 seats, each with a unique key, so keyed lists can't be broken by a bad host. */
@@ -137,6 +141,8 @@ export function isMessage(m: unknown): m is Message {
 			return isKey(x.pub) && typeof x.sig === 'string' && typeof x.name === 'string';
 		case 'act':
 			return !!x.action && typeof x.action === 'object';
+		case 'watching':
+			return typeof x.on === 'boolean';
 		case 'host':
 			return (
 				typeof x.epoch === 'number' &&

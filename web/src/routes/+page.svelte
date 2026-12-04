@@ -17,6 +17,10 @@
 	<p class="status" role="alert">Strato couldn't load: {failed}</p>
 {:else if !game.ready}
 	<p class="status">Shuffling…</p>
+{:else if game.replay}
+	{#key game.replay}
+		<Table replay={game.replay} />
+	{/key}
 {:else if game.screen === 'game' && game.view}
 	<Table />
 {:else if game.screen === 'lobby' && game.online}
