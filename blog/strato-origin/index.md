@@ -16,8 +16,6 @@ I wanted to play it with people who weren't sitting at my table. So in 2022 I st
 
 This is the story of how it got here, including the part where the thing I was proudest of in 2022 turned out to be exactly what I had to replace.
 
-![Strato's timeline: card designs and a human-style shuffle in August 2022; turns and scoring in spring 2023; three and a half years on the shelf; then the rebuild on November 30, 2026, followed by stronger bots, table talk and replays](images/timeline.png)
-
 ## The game in sixty seconds
 
 If you've never played, here's all you need for the rest of this post:
