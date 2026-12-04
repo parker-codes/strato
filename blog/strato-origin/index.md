@@ -121,7 +121,7 @@ I knew the engine was still missing some big pieces before anyone could actually
 
 ## Chapter 2 (2026): a table for friends and bots
 
-When I came back to Strato, I came back with a fresh perspective, and I knew which feature I wanted most: **a full table, whoever's around**. Friends on their own phones, one phone passed around the couch, and bots in any empty seat, all mixed into the same game.
+When I came back to Strato, I came back with a fresh perspective, and I knew which feature I wanted most: **a full table, whoever's around**. Friends on their own phones, one phone passed around the couch, or bots to mix it up.
 
 That one goal shaped the rebuild. Bots and people had to be interchangeable seats, the rules had to run the same way on every phone, and I didn't want a game server in the middle.
 
