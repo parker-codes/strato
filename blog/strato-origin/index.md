@@ -42,9 +42,9 @@ The first version had three parts:
 - **A web client written in Rust too**, using [Dioxus](https://dioxuslabs.com/), which compiles to WebAssembly and runs in the browser.
 - **A small [Rocket](https://rocket.rs/) server** that would push "something changed" events to everyone in a game.
 
-I got as far as designing the cards. The colour scheme (purple negatives, blue zero, green lows, yellow mids, red highs) is still the one Strato uses today.
+I got as far as designing the cards. The color scheme (purple negatives, blue zero, green lows, yellow mids, red highs) is still the one Strato uses today.
 
-![The 2022 version: a 3×4 grid of hexagon-patterned cards in Rust and Dioxus, coloured by value from purple −2 to red 12, with two face-down cards marked S](images/strato-2022.png)
+![The 2022 version: a 3×4 grid of hexagon-patterned cards in Rust and Dioxus, colored by value from purple −2 to red 12, with two face-down cards marked S](images/strato-2022.png)
 
 ### Shuffling like a person
 
@@ -105,11 +105,11 @@ pub fn shuffle(&mut self) {
 }
 ```
 
-To see what that does, I ran it on a deck sorted from lowest to highest. Each strip below is all 150 cards, left to right, coloured by value:
+To see what that does, I ran it on a deck sorted from lowest to highest. Each strip below is all 150 cards, left to right, colored by value:
 
-![Six strips of 150 coloured bars. A sorted deck shows solid blocks of colour; after riffle 1 there are still long runs of the same colour; by riffle 5 and the final swaps the colours are well mixed. A last strip shows a Fisher–Yates shuffle for comparison](images/shuffle-human.png)
+![Six strips of 150 colored bars. A sorted deck shows solid blocks of color; after riffle 1 there are still long runs of the same color; by riffle 5 and the final swaps the colors are well mixed. A last strip shows a Fisher–Yates shuffle for comparison](images/shuffle-human.png)
 
-After one riffle you can still see big runs of the same colour, exactly like a real deck after one pass. A few more and it looks thoroughly mixed. (Mathematicians have [studied this](https://en.wikipedia.org/wiki/Shuffling#Riffle) for real cards: about seven riffles is the magic number for a 52-card deck.)
+After one riffle you can still see big runs of the same color, exactly like a real deck after one pass. A few more and it looks thoroughly mixed. (Mathematicians have [studied this](https://en.wikipedia.org/wiki/Shuffling#Riffle) for real cards: about seven riffles is the magic number for a 52-card deck.)
 
 I loved this code. It's the kind of thing you can explain to anyone with a deck of cards in their hands.
 
@@ -159,7 +159,7 @@ Strato has three bot difficulties to choose from: **Novice**, **Intermediate** a
 
 The levels differ in how carefully they play. Novice makes plenty of mistakes on purpose, Intermediate makes a few, and Master makes none: it plays the best move it can find, every time. I'll get into how they actually decide on a move, and how I made them tougher, later on.
 
-## Chapter 3: the feature that broke my favourite code
+## Chapter 3: the feature that required sacrificing my favorite code 😓
 
 With people and bots sharing a table, the next feature I wanted was **a daily deal**. Like Wordle, but for cards. Everyone in the world gets the exact same cards today, plays one round against the same two bots, and compares scores.
 
@@ -169,7 +169,7 @@ My lovely human shuffle couldn't do that.
 
 The problem is the first line of that 2022 code: `rand::thread_rng()`. That asks the device for fresh randomness every time. My phone and your phone would shuffle differently, every single time. That's what you want from a shuffle, until you want two phones to agree.
 
-### Seeds, explained without the maths
+### Seeds, explained without the math
 
 The fix is a **seeded** random number generator. A seed is a number you start from, and from that number a generator produces a long sequence that *looks* random but is completely determined by the seed. Same seed, same sequence, every time, on every device.
 
@@ -205,7 +205,7 @@ I could have kept the riffle and fed it a seeded generator. But the shuffle was 
 
 So the engine now uses the textbook approach: a [Fisher–Yates shuffle](https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle) over all 150 cards, driven by a seeded ChaCha8 generator. Fisher–Yates gives every possible order of the deck exactly the same chance. To check the deal, there's a test that deals **20,000 four-player games** and checks that every seat averages the expected grid total (60.8) and the expected number of cards at zero or below (2.4).
 
-The best part: the human shuffle didn't really die. It became an **animation**. When a round starts, you see the deck cut in two and riffle back together before the cards fly out. The maths is Fisher–Yates; the feeling is still my 2022 shuffle.
+The best part: the human shuffle didn't really die. It became an **animation**. When a round starts, you see the deck cut in two and riffle back together before the cards fly out. The math is Fisher–Yates; the feeling is still my 2022 shuffle.
 
 ![Six frames from the start of a round: the deck, cut in two, thumbs let go, cards interleave, square up, deal](images/riffle-animation.png)
 
@@ -322,7 +322,7 @@ The results screen shows how everyone's totals moved round by round, right above
 
 Under the hood, the engine keeps a compact log of every accepted move. Each move is a few characters: `2s13` means *seat 2 swapped into row 1, column 3*. To jump to any moment, the replay starts from the nearest checkpoint (one every 32 moves) and re-runs the moves from there, so seeking stays instant. The last ten games are kept on your device.
 
-My favourite detail: the replay is drawn by the **same table component** as the live game, from your own seat, so it looks exactly like you remember. And table talk replays too: the chat bubbles and reactions pop up at the moment they happened.
+My favorite detail: the replay is drawn by the **same table component** as the live game, from your own seat, so it looks exactly like you remember. And table talk replays too: the chat bubbles and reactions pop up at the moment they happened.
 
 ## Making it feel whole
 
@@ -340,7 +340,7 @@ None of these show up in a list of features. All of them are why people keep pla
 
 ## What I'd tell 2022 me
 
-- **Your favourite code might not survive, and that's fine.** The human shuffle was the right answer to the question I had in 2022. The daily deal asked a different question. And it still lives on, as the animation.
+- **Your favorite code might not survive, and that's fine.** The human shuffle was the right answer to the question I had in 2022. The daily deal asked a different question. And it still lives on, as the animation.
 - **Make the core deterministic early.** Being able to say "a seed plus a list of moves is the whole game" made saves, online play, replays and testing dramatically simpler. I'd start there next time.
 - **Keep the rules in one place.** Because the app never re-implements a rule, adding bots, online play and replays never meant chasing a rule bug in two languages.
 - **Measure before you tune.** "Make the bots harder" became a number I could move, and a test that won't let it slide back.
