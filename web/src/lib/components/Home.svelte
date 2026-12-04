@@ -263,10 +263,9 @@
 			</div>
 		{/if}
 
-		<SetupOptions bind:shuffle bind:rules />
-
 		{#snippet footer()}
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
+			<SetupOptions bind:shuffle bind:rules />
 			<button type="submit" class="btn btn-amber deal" disabled={seats.length < TO_START}>
 				{seats.length < TO_START ? 'Add a player to start' : 'Start game'}
 			</button>

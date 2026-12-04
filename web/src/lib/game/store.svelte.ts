@@ -64,6 +64,19 @@ const STATS_KEY = 'strato:stats:v1' + PROFILE;
 const GUEST_KEY = 'strato:guest:v1' + PROFILE;
 const CLIENT_KEY = 'strato:client:v1' + PROFILE;
 
+/** True for the first open tab, which speaks with the device's saved identity; it holds the claim until it closes. */
+function claimDevice(): Promise<boolean> {
+	if (typeof navigator === 'undefined' || !navigator.locks) return Promise.resolve(true);
+	return new Promise((resolve) => {
+		navigator.locks
+			.request(CLIENT_KEY, { ifAvailable: true }, (lock) => {
+				resolve(lock !== null);
+				return lock ? new Promise<void>(() => {}) : undefined;
+			})
+			.catch(() => resolve(true));
+	});
+}
+
 /** Who this device is in an online game. */
 export interface Online {
 	role: 'host' | 'guest';
@@ -526,15 +539,18 @@ export class GameStore {
 
 	private async ensureKey() {
 		if (this.identity) return;
+		// Another open tab already speaks as this device; a second identity lets it join as a second player.
+		let storage: Storage | null = null;
 		let stored: string | null = null;
 		try {
-			stored = localStorage.getItem(CLIENT_KEY);
+			storage = sessionStorage.getItem(CLIENT_KEY) !== null || !(await claimDevice()) ? sessionStorage : localStorage;
+			stored = storage.getItem(CLIENT_KEY);
 		} catch {
 			stored = null;
 		}
 		this.identity = await loadIdentity(stored, (jwks) => {
 			try {
-				localStorage.setItem(CLIENT_KEY, jwks);
+				storage?.setItem(CLIENT_KEY, jwks);
 			} catch {
 				// Without storage the device gets a new identity next time, like a new phone.
 			}
