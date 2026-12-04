@@ -147,7 +147,7 @@ A few design choices that paid off over and over:
 
 **WebAssembly is the bridge.** [wasm-pack](https://rustwasm.github.io/wasm-pack/) compiles the engine into a 460 KB WebAssembly file (about 120 KB compressed). The wrapper is intentionally boring: every call takes JSON and returns JSON. On the TypeScript side there's a thin typed layer, and one firm rule for the codebase: **the web app never re-implements a game rule.** If the UI wants to know something, it asks the engine.
 
-**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works on a plane. On Android your phone gives a little buzz when you flip, clear a column or win.
+**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works offline (so you can play it on your next flight!). On Android your phone gives a little buzz when you flip, clear a column or win.
 
 The other rule I held myself to: **no scrolling, on any screen**. A card table should fit the device you're holding, from a small 360×640 phone through foldables to a laptop. On phones the other players shrink to avatars you can tap to peek at; on wider screens everyone's grid is laid out across the top.
 
