@@ -153,7 +153,7 @@ The other rule I held myself to: **no scrolling, on any screen**. A card table s
 
 ![The same game on a laptop: every player's grid across the top, the piles in the middle, and your own grid at the bottom](images/table-desktop.png)
 
-### Bots in any seat
+### Bot players
 
 Strato has three bots, **Novice**, **Intermediate** and **Master**, and they were the first thing I built on top of the new engine. To the engine, a bot is just another seat. It gets the same `view()` a person gets, chooses from the same `legal_actions()`, and its move goes through the same `apply()`. So a bot can sit anywhere: fill out a table when you're playing alone, play alongside friends sharing one phone, or take over an online seat when someone drops out.
 
