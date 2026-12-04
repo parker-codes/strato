@@ -73,7 +73,7 @@
 						<li class="said me">
 							{#if sharedDevice}<span class="who">{game.name(r.seat)}</span>{/if}
 							<span class="emoji" aria-label="{game.name(r.seat)} reacted {r.emoji}"
-								>{r.emoji}{#if r.count > 1}<small>×{r.count}</small>{/if}</span
+								><span class="glyph">{r.emoji}</span>{#if r.count > 1}<small>×{r.count}</small>{/if}</span
 							>
 						</li>
 					{:else}
@@ -82,7 +82,7 @@
 							<span class="avatar" style="background: {avatarColor(r.seat)}" aria-hidden="true"
 								><PlayerIcon bot={isBot(r.seat)} /></span
 							>
-							<span class="emoji">{r.emoji}{#if r.count > 1}<small>×{r.count}</small>{/if}</span>
+							<span class="emoji"><span class="glyph">{r.emoji}</span>{#if r.count > 1}<small>×{r.count}</small>{/if}</span>
 						</li>
 					{/if}
 				{/each}
@@ -221,6 +221,11 @@
 		align-items: center;
 		font-size: 28px;
 		line-height: 1.1;
+	}
+
+	/* Emoji fonts draw the face high in the line; this centres what you see. */
+	.glyph {
+		translate: 0 0.085em;
 	}
 
 	/* Name above, the emoji centred on the avatar beside it. */

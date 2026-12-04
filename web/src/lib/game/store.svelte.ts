@@ -1369,9 +1369,11 @@ export class GameStore {
 	}
 
 	/** Shows a chat line or reaction that the host has accepted. */
-	private addLine(line: TalkLine) {
+	private addLine(received: TalkLine) {
 		const online = this.online;
-		if (!online || !this.view?.players[line.seat] || this.lines.some((l) => l.id === line.id)) return;
+		// Cleaned again on arrival: a host that took over may run code that never cleaned it.
+		const line = received.text === undefined ? received : { ...received, text: cleanChat(received.text) };
+		if (line.text === '' || !online || !this.view?.players[line.seat] || this.lines.some((l) => l.id === line.id)) return;
 		this.lines = [...this.lines.slice(-(KEEP_LINES - 1)), line];
 		const fromHere = online.mine.includes(line.seat);
 		const name = this.name(line.seat);
