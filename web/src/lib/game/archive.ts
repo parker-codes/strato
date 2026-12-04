@@ -1,7 +1,7 @@
 // The last few finished games, kept on this device so they can be replayed later.
 
 import type { Difficulty, GameView, PlayerId, RoundResult } from '../engine/types';
-import { checksum } from '../net/protocol';
+import { checksum, isTalkLine, type TalkLine } from '../net/protocol';
 
 /** How many finished games to keep, daily deals included. */
 export const KEEP = 10;
@@ -23,6 +23,18 @@ export interface ArchivedGame {
 	mine: PlayerId[];
 	daily: string | null;
 	online: boolean;
+	/** Chat and reactions, each stamped with the move it came after. Missing from games kept before chat. */
+	lines?: TalkLine[];
+}
+
+/** The same for a game on every device and every save (a hash of its first deal), or null without a move log. */
+export function gameId(save: string): string | null {
+	try {
+		const start = (JSON.parse(save) as { record?: { start?: unknown } }).record?.start;
+		return start ? checksum(JSON.stringify(start)) : null;
+	} catch {
+		return null;
+	}
 }
 
 /** The archive entry for a finished game, or null when its save kept no move log. */
@@ -33,19 +45,15 @@ export function archiveEntry(
 	mine: PlayerId[],
 	daily: string | null,
 	online: boolean,
+	lines: TalkLine[] = [],
 	at = Date.now()
 ): ArchivedGame | null {
-	let start: unknown;
-	try {
-		start = (JSON.parse(save) as { record?: { start?: unknown } }).record?.start;
-	} catch {
-		return null;
-	}
-	if (!start) return null;
+	const id = gameId(save);
+	if (!id) return null;
 	// Plain copies: IndexedDB can't store the live (proxied) state these may come from.
 	const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 	return {
-		id: checksum(JSON.stringify(start)),
+		id,
 		at,
 		save,
 		history: plain(history),
@@ -56,7 +64,9 @@ export function archiveEntry(
 		rounds: view.round,
 		mine: [...mine],
 		daily,
-		online
+		online,
+		// Only lines stamped with their move can be placed in a replay.
+		lines: plain(lines.filter((l) => l.frame !== undefined))
 	};
 }
 
@@ -83,7 +93,8 @@ export function isArchivedGame(g: unknown): g is ArchivedGame {
 		Array.isArray(x.totals) &&
 		Array.isArray(x.winners) &&
 		Array.isArray(x.mine) &&
-		Array.isArray(x.history)
+		Array.isArray(x.history) &&
+		(x.lines === undefined || (Array.isArray(x.lines) && x.lines.every(isTalkLine)))
 	);
 }
 

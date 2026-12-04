@@ -2,7 +2,8 @@
 	import type { ReplayPlayer } from '../game/replay.svelte';
 	import { game } from '../game/store.svelte';
 
-	let { player }: { player: ReplayPlayer } = $props();
+	/** `dock` is the width of the Table talk column on the right, which the bar stops short of. */
+	let { player, dock = 0 }: { player: ReplayPlayer; dock?: number } = $props();
 
 	let scrubbing = $state(false);
 
@@ -48,13 +49,13 @@
 <svelte:window {onkeydown} />
 
 {#if newGame}
-	<div class="join" role="status">
+	<div class="join" role="status" style="right: {12 + dock}px">
 		<span><strong>{game.online?.hostName || 'The host'} dealt a new game.</strong> It waits for you.</span>
 		<button type="button" class="btn btn-navy" onclick={() => game.closeReplay()}>Join</button>
 	</div>
 {/if}
 
-<section class="bar" aria-label="Replay controls">
+<section class="bar" aria-label="Replay controls" style="right: {dock}px">
 	<div class="seek">
 		<div class="rounds" aria-hidden="true">
 			{#each rounds as r, i (r.start)}

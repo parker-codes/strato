@@ -237,9 +237,9 @@ describe('engine through WebAssembly', () => {
 	it('archives a finished game once, newest first, keeping ten', () => {
 		const engine = create(['Ana', 'Ben'], 2);
 		engine.apply(0, { type: 'end_match' });
-		const entry = archiveEntry(engine.save(), engine.view(), [], [0, 1], null, false, 5);
+		const entry = archiveEntry(engine.save(), engine.view(), [], [0, 1], null, false, [], 5);
 		expect(entry?.id).toBeTruthy();
-		const again = archiveEntry(engine.save(), engine.view(), [], [0, 1], null, false, 6);
+		const again = archiveEntry(engine.save(), engine.view(), [], [0, 1], null, false, [], 6);
 		expect(again?.id).toBe(entry?.id);
 		const others = Array.from({ length: 12 }, (_, i) => ({ ...entry!, id: `g${i}`, at: -i }));
 		const kept = newest([entry!, again!, ...others]);

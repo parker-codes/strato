@@ -27,10 +27,16 @@
 	// The host sets seats and rules here, exactly as on a local New game; startOnline reads them from settings.
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state({ ...game.settings.rules });
+	let talk = $state({ ...game.settings.talk });
 	$effect(() => {
 		const next = { shuffleSeats: shuffle, rules: { ...rules } };
+		const nextTalk = { ...talk };
 		// Saving reads settings too; untracked, so it can't re-trigger this effect.
-		if (host) untrack(() => game.saveSettings(next));
+		if (host)
+			untrack(() => {
+				game.saveSettings(next);
+				game.setTalk(nextTalk);
+			});
 	});
 
 	$effect(() => {
@@ -147,7 +153,7 @@
 		{/if}
 
 		{#if host}
-			<SetupOptions bind:shuffle bind:rules />
+			<SetupOptions bind:shuffle bind:rules bind:talk />
 		{:else}
 			<button type="button" class="btn-ghost rules-link" onclick={() => (showRules = true)}>How to play</button>
 		{/if}

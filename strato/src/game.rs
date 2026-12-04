@@ -384,6 +384,11 @@ impl Game {
         self.phase == Phase::MatchOver
     }
 
+    /// Moves applied so far, which is the replay frame showing the table now (0 for games without a log).
+    pub fn move_count(&self) -> usize {
+        self.record.as_ref().map_or(0, |r| r.moves.len())
+    }
+
     /// Applies one action. On error the game is exactly as it was.
     pub fn apply(&mut self, player: PlayerId, action: Action) -> Result<Vec<Event>, RuleError> {
         if player.0 >= self.players.len() {

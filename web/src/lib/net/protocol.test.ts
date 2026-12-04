@@ -135,3 +135,40 @@ describe('host-only moves', () => {
 		expect(hostOnlyReason({ type: 'discard_and_flip', row: 2, col: 3 }, 'Ana')).toBeNull();
 	});
 });
+
+describe('table talk messages', () => {
+	it('accepts chat and the five reactions only', () => {
+		expect(isMessage({ t: 'say', text: 'hi' })).toBe(true);
+		expect(isMessage({ t: 'say', text: 5 })).toBe(false);
+		expect(isMessage({ t: 'say', text: 'x'.repeat(2001) })).toBe(false);
+		expect(isMessage({ t: 'react', emoji: '😂' })).toBe(true);
+		expect(isMessage({ t: 'react', emoji: '💩' })).toBe(false);
+	});
+
+	it('checks the lines the host relays', () => {
+		const line = { id: 1, seat: 2, round: 1, at: 0 };
+		expect(isMessage({ t: 'talk', line: { ...line, text: 'hi' } })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, emoji: '😱' } })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, text: 'hi', emoji: '😱' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, text: '' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, seat: 9, text: 'hi' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, seat: -1, text: 'hi' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line })).toBe(false);
+	});
+
+	it('accepts the host switches on syncs and seat updates, and their absence from older hosts', () => {
+		const sync = { t: 'sync', seq: 0, seat: 0, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, log: [], history: [] };
+		expect(isMessage({ ...sync, talk: { chat: true, reactions: false } })).toBe(true);
+		expect(isMessage({ ...sync, talk: { chat: 'yes', reactions: false } })).toBe(false);
+		expect(isMessage(sync)).toBe(true);
+		expect(isMessage({ t: 'seats', seats: [], connected: [], talk: { chat: false, reactions: true } })).toBe(true);
+	});
+
+	it('takes a chat line stamped with its move, and older ones without', () => {
+		const line = { id: 1, seat: 0, round: 1, at: 2, text: 'hi' };
+		expect(isMessage({ t: 'talk', line })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, frame: 7 } })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, frame: -1 } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, frame: 'x' } })).toBe(false);
+	});
+});

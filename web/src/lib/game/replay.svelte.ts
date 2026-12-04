@@ -2,9 +2,11 @@
 
 import { sfx } from '../audio/sfx';
 import { Replay, type GameView, type PlayerId, type ReplayStep } from '../engine';
+import type { TalkLine } from '../net/protocol';
 import type { ArchivedGame } from './archive';
 import { focusPlayer, narrate } from './logic';
-import type { Clearing, Motion, TableSource, Toast } from './store.svelte';
+import type { Bubble, Clearing, Motion, TableSource, Toast } from './store.svelte';
+import { addBurst, BURST_MS, type Burst } from './talk';
 
 export const SPEEDS = [1, 2, 4] as const;
 
@@ -36,6 +38,11 @@ export class ReplayPlayer implements TableSource {
 	toast = $state<Toast | null>(null);
 	clearing = $state<Clearing[]>([]);
 	banner = $state<{ title: string; sub: string } | null>(null);
+	/** Chat and reactions up to this frame, placed for the feed by this replay's own rounds and moves. */
+	lines = $state<TalkLine[]>([]);
+	bursts = $state<Burst[]>([]);
+	bubbles = $state<Bubble[]>([]);
+	said = $state('');
 
 	// The table's live-game state, fixed for a replay: nothing is dealt, held up or tappable.
 	readonly busy = false;
@@ -48,24 +55,53 @@ export class ReplayPlayer implements TableSource {
 	onMotion: ((motion: Motion) => void) | null = null;
 
 	private replay: Replay;
+	private muteReactions: boolean;
+	/** Every stamped line, oldest first, with `round` and `at` counted in replay frames. */
+	private placed: (TalkLine & { frame: number })[];
+	/** What each step did, worked out once: index i is the move from frame i to i + 1. */
+	private narrations: string[] = [];
+	private talkTimers = new Set<ReturnType<typeof setTimeout>>();
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private toastTimer: ReturnType<typeof setTimeout> | undefined;
 	private bannerTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Throws when the game can't be replayed; `ReplayPlayer.open` checks first. */
-	private constructor(entry: ArchivedGame, replay: Replay) {
+	private constructor(entry: ArchivedGame, replay: Replay, muteReactions: boolean) {
 		this.entry = entry;
 		this.replay = replay;
+		this.muteReactions = muteReactions;
 		this.rounds = replay.rounds;
 		this.last = replay.length;
+		this.placed = (entry.lines ?? [])
+			.flatMap((l) => (l.frame === undefined ? [] : [{ ...l, frame: Math.min(l.frame, this.last) }]))
+			.sort((a, b) => a.frame - b.frame || a.id - b.id)
+			.map((l) => {
+				const r = this.roundOf(l.frame);
+				return { ...l, round: r + 1, at: l.frame - this.rounds[r] };
+			});
 		this.show(0);
 	}
 
 	/** null when this game kept no move log or its save is damaged. */
-	static open(entry: ArchivedGame): ReplayPlayer | null {
+	static open(entry: ArchivedGame, { muteReactions = false } = {}): ReplayPlayer | null {
 		const replay = Replay.load(entry.save);
 		if (!replay || !(replay instanceof Replay)) return null;
-		return new ReplayPlayer(entry, replay);
+		return new ReplayPlayer(entry, replay, muteReactions);
+	}
+
+	name(player: PlayerId): string {
+		return this.view.players[player]?.name ?? '';
+	}
+
+	/** This round's moves up to this frame, one line each, for the Table talk feed. */
+	get log(): string[] {
+		const out: string[] = [];
+		for (let i = this.rounds[this.roundOf(this.frame)]; i < this.frame; i++) {
+			const step = this.replay.step(i);
+			this.narrations[i] ??= step ? narrate(step, this.replay.view(i)) : '';
+			out.push(this.narrations[i]);
+		}
+		return out;
 	}
 
 	isBot(player: PlayerId | null | undefined): boolean {
@@ -96,6 +132,7 @@ export class ReplayPlayer implements TableSource {
 		clearTimeout(this.bannerTimer);
 		this.toast = null;
 		this.banner = null;
+		this.clearTalk();
 		this.show(Math.max(0, Math.min(this.last, Math.round(frame))));
 	}
 
@@ -106,6 +143,7 @@ export class ReplayPlayer implements TableSource {
 		const before = this.view;
 		this.show(this.frame + 1, step, before);
 		if (step) this.animate(step, before);
+		this.talk(this.frame);
 		return true;
 	}
 
@@ -138,6 +176,7 @@ export class ReplayPlayer implements TableSource {
 		this.pause();
 		clearTimeout(this.toastTimer);
 		clearTimeout(this.bannerTimer);
+		this.clearTalk();
 		this.replay.free();
 	}
 
@@ -149,7 +188,9 @@ export class ReplayPlayer implements TableSource {
 				this.playing = false;
 				return;
 			}
-			this.schedule(pause(this.replay.step(this.frame - 1)) / this.speed);
+			// Leave time to read chat sent at this point.
+			const chat = this.placed.some((l) => l.frame === this.frame && l.text !== undefined);
+			this.schedule((pause(this.replay.step(this.frame - 1)) + (chat ? 1500 : 0)) / this.speed);
 		}, delay / this.speed);
 	}
 
@@ -163,6 +204,7 @@ export class ReplayPlayer implements TableSource {
 		this.frame = frame;
 		this.view = this.replay.view(frame);
 		this.clearing = [];
+		if (this.placed.length) this.lines = this.placed.filter((l) => l.frame <= frame);
 		if (frame === 0) {
 			this.caption = '';
 			this.focus = focusPlayer(this.view);
@@ -223,6 +265,45 @@ export class ReplayPlayer implements TableSource {
 	/** A card flight takes 440ms; at 4× steps come faster than that, so cards just appear. */
 	private motion(m: Motion) {
 		if (this.speed < 4) this.onMotion?.(m);
+	}
+
+	/** Bubbles and rising reactions for what was said while the table showed `frame`, as they appeared live. */
+	private talk(frame: number) {
+		for (const line of this.placed) {
+			if (line.frame !== frame) continue;
+			const fromHere = this.entry.mine.includes(line.seat);
+			const name = this.name(line.seat);
+			if (line.emoji) {
+				if (fromHere || !this.muteReactions) {
+					this.said = `${name} reacted ${line.emoji}`;
+					this.bursts = addBurst(this.bursts, line.seat, line.emoji, nextId++, performance.now());
+					this.later(BURST_MS + 50, () => (this.bursts = this.bursts.filter((b) => performance.now() - b.born < BURST_MS)));
+					if (!fromHere) sfx.pop();
+				}
+				continue;
+			}
+			this.said = `${name} says: ${line.text}`;
+			if (fromHere) continue;
+			sfx.chat();
+			const id = nextId++;
+			this.bubbles = [...this.bubbles.filter((b) => b.seat !== line.seat), { id, seat: line.seat, text: line.text ?? '' }];
+			this.later(3500 / this.speed, () => (this.bubbles = this.bubbles.filter((b) => b.id !== id)));
+		}
+	}
+
+	private later(ms: number, run: () => void) {
+		const timer = setTimeout(() => {
+			this.talkTimers.delete(timer);
+			run();
+		}, ms);
+		this.talkTimers.add(timer);
+	}
+
+	private clearTalk() {
+		for (const t of this.talkTimers) clearTimeout(t);
+		this.talkTimers.clear();
+		this.bursts = [];
+		this.bubbles = [];
 	}
 
 	private showToast(text: string, tone: Toast['tone']) {

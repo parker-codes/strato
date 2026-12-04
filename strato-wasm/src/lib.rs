@@ -84,6 +84,11 @@ impl WasmGame {
         to_json(&self.inner)
     }
 
+    /// Moves applied so far: the replay frame showing the table now.
+    pub fn move_count(&self) -> usize {
+        self.inner.move_count()
+    }
+
     /// Returns the resulting events as a JSON array, or throws `{ code, message }`.
     pub fn apply(&mut self, player: usize, action: &str) -> Result<String, JsValue> {
         let action: Action = serde_json::from_str(action).map_err(|e| error("bad_action", e))?;

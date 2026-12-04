@@ -87,6 +87,11 @@ export class Engine {
 	save(): string {
 		return this.game.save();
 	}
+
+	/** Moves applied so far: the replay frame showing the table now. */
+	moveCount(): number {
+		return this.game.move_count();
+	}
 }
 
 /** A finished game that can be shown at any frame. Frame `k` is the table after `k` moves. */

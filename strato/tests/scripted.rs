@@ -822,6 +822,7 @@ fn rejected_actions_stay_out_of_the_log() {
     reject(&mut game, A, Action::DrawFromDeck, RuleError::WrongPhase);
     let replay = Replay::new(&game).unwrap().unwrap();
     assert_eq!(replay.len(), 1);
+    assert_eq!(game.move_count(), 1, "the frame now showing");
 }
 
 #[test]
