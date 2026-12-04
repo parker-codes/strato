@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
+	import { onMount } from 'svelte';
 	import { fly } from 'svelte/transition';
 	import type { GameView, RoundResult } from '../engine/types';
 	import ScoreChart from './ScoreChart.svelte';
 	import { avatarColor, joinNames, ordinal, standings } from '../game/logic';
+	import { shareFile, summaryFile, type ShareResult } from '../game/share';
 
 	interface Props {
 		view: GameView;
@@ -35,7 +38,8 @@
 		onhome,
 		onreplay
 	}: Props = $props();
-	let shared = $state(false);
+	let shareState = $state<ShareResult | 'busy' | null>(null);
+	let picture: Promise<File | null> | null = null;
 
 	const me = $derived(view.players.find((p) => p.bot === null) ?? null);
 	// "2026-11-30" → "Nov 30"; parsed as local noon so no timezone shifts the day.
@@ -43,18 +47,52 @@
 		daily ? new Date(`${daily}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''
 	);
 
+	onMount(() => {
+		// Drawn now, so the tap can open the share sheet at once.
+		picture = summaryFile(
+			{
+				names: view.players.map((p) => p.name),
+				totals: view.players.map((p) => p.total),
+				winners: view.winners,
+				history,
+				endedEarly: view.ended_early,
+				daily,
+				at: Date.now()
+			},
+			asset('icons/icon-192.png'),
+			location.host
+		).catch(() => null);
+	});
+
+	function shareText(): string {
+		const link = `${location.origin}${location.pathname}`;
+		if (daily && me) {
+			const place = rows.findIndex((r) => r.id === me.id) + 1;
+			return `Strato Daily · ${day}\nScore ${me.total} · ${ordinal(place)} of ${view.players.length}\n${link}`;
+		}
+		return `Strato · ${title}\n${link}`;
+	}
+
 	async function share() {
-		if (!me) return;
-		const place = rows.findIndex((r) => r.id === me.id) + 1;
-		const text = `Strato Daily · ${day}\nScore ${me.total} · ${ordinal(place)} of ${view.players.length}\n${location.origin}${location.pathname}`;
+		shareState = 'busy';
+		const file = await picture;
+		if (file) {
+			shareState = await shareFile(file, shareText());
+			return;
+		}
+		// No picture (an old browser's canvas): share the words.
 		try {
-			if (navigator.share) await navigator.share({ text });
-			else await navigator.clipboard.writeText(text);
-			shared = true;
+			if (navigator.share) await navigator.share({ text: shareText() });
+			else await navigator.clipboard.writeText(shareText());
+			shareState = 'shared';
 		} catch {
-			// The person closed the share sheet; nothing to do.
+			shareState = 'cancelled';
 		}
 	}
+
+	const shareLabel = $derived(
+		shareState === 'shared' ? 'Shared!' : shareState === 'saved' ? 'Picture saved' : shareState === 'failed' ? "Couldn't share" : 'Share results'
+	);
 
 	const winners = $derived(view.winners.map((id) => view.players[id]));
 	const title = $derived(
@@ -123,7 +161,6 @@
 				{/if}
 			{/each}
 		</ol>
-		{#if history.length >= 2 || onreplay}
 		<section class="unfolded" aria-label="How it unfolded">
 			{#if history.length >= 2}
 				<div class="chart">
@@ -131,6 +168,7 @@
 					<ScoreChart {history} names={view.players.map((p) => p.name)} />
 				</div>
 			{/if}
+			<div class="links">
 			{#if onreplay}<button type="button" class="replay" onclick={onreplay}>
 				<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
 					><path
@@ -144,12 +182,22 @@
 				>
 				Watch replay
 			</button>{/if}
+			<button type="button" class="replay" onclick={share} disabled={shareState === 'busy'} aria-live="polite">
+				<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
+					><path
+						d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/></svg
+				>
+				{shareLabel}
+			</button>
+			</div>
 		</section>
-		{/if}
 		<div class="actions">
-			{#if daily && me}
-				<button type="button" class="btn btn-sky" onclick={share}>{shared ? 'Shared!' : 'Share'}</button>
-			{/if}
 			{#if waitingFor}
 				<p class="waiting">Waiting for {waitingFor} to start the next game</p>
 			{:else}
@@ -292,8 +340,26 @@
 		gap: 8px;
 	}
 
-	.chart + .replay {
+	.links {
+		display: flex;
+	}
+
+	.links .replay {
+		flex: 1 1 0;
+		min-width: 0;
+		padding: 0 8px;
+	}
+
+	.links .replay + .replay {
+		border-left: 1px solid var(--line);
+	}
+
+	.chart + .links {
 		border-top: 1px solid var(--line);
+	}
+
+	.replay:disabled {
+		opacity: 0.6;
 	}
 
 	.replay:hover {

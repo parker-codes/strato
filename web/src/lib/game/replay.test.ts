@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_RULES, Engine, isEngineError, loadEngine } from '../engine';
 import type { TalkLine } from '../net/protocol';
 import { archiveEntry, isArchivedGame } from './archive';
-import { ReplayPlayer } from './replay.svelte';
+import { recapHold, ReplayPlayer } from './replay.svelte';
 import { buildFeed, mergeLines } from './talk';
 
 beforeAll(async () => {
@@ -91,5 +91,31 @@ describe('chat in replays', () => {
 		const line = (id: number): TalkLine => ({ id, seat: 0, round: 1, at: 0, text: `l${id}` });
 		expect(mergeLines([line(1), line(2), line(3)], [line(3), line(4)]).map((l) => l.id)).toEqual([1, 2, 3, 4]);
 		expect(mergeLines([], [line(2), line(1)]).map((l) => l.id)).toEqual([1, 2]);
+	});
+});
+
+describe('round recaps in replays', () => {
+	it('puts up the results when playback reaches the end of a round, until the next move or a seek', () => {
+		const { entry } = chattyGame();
+		const player = ReplayPlayer.open(entry)!;
+		const end = player.rounds[1] - 1;
+		player.seek(end - 1);
+		expect(player.recap).toBe(false);
+		player.next();
+		expect(player.view.phase.phase).toBe('round_over');
+		expect(player.recap).toBe(true);
+		player.closeRecap();
+		expect(player.recap).toBe(false);
+		expect(player.frame).toBe(end + 1);
+		player.seek(end - 1);
+		player.next();
+		player.seek(0);
+		expect(player.recap).toBe(false);
+		player.destroy();
+	});
+
+	it('holds the results on screen for a few seconds, even at top speed', () => {
+		expect(recapHold(1)).toBe(4000);
+		expect(recapHold(4)).toBeGreaterThanOrEqual(2500);
 	});
 });

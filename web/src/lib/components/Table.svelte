@@ -76,11 +76,28 @@
 		const el = centerEl;
 		// Measure after card animations settle, so a flip's overshoot isn't taken for overflow.
 		const timer = setTimeout(() => {
-			const over = el.scrollHeight - el.clientHeight;
+			const over = overflow(el);
 			if (over > 2 && squeeze < vh / 3) squeeze += over;
 		}, 700);
 		return () => clearTimeout(timer);
 	});
+
+	/**
+	 * How far the draw area's in-flow content overruns it. Not scrollHeight: that counts floating pieces (the
+	 * reaction tray, toasts) and transforms, which squeezing can't fix, so the cards would shrink forever.
+	 */
+	function overflow(el: HTMLElement): number {
+		const css = getComputedStyle(el);
+		const kids = [...el.children].filter(
+			(k): k is HTMLElement => k instanceof HTMLElement && k.offsetParent !== null && getComputedStyle(k).position !== 'absolute'
+		);
+		if (!kids.length) return 0;
+		const heights = kids.map((k) => k.offsetHeight);
+		const need = css.flexDirection.startsWith('row')
+			? Math.max(...heights)
+			: heights.reduce((a, b) => a + b, 0) + (parseFloat(css.rowGap) || 0) * (kids.length - 1);
+		return need - el.clientHeight;
+	}
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
 		// The big grid moves between the people holding this device, never to a bot or a remote player.
@@ -819,6 +836,9 @@
 {/if}
 
 {#if replay}
+	{#if replay.recap && view.last_round}
+		<RoundOver {view} result={view.last_round} replay onnext={() => replay.closeRecap()} />
+	{/if}
 	<ReplayBar player={replay} dock={docked ? DOCK : 0} />
 {:else if game.overlay === 'round' && view.last_round}
 	<RoundOver

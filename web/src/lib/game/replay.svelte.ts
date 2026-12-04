@@ -10,6 +10,11 @@ import { addBurst, BURST_MS, type Burst } from './talk';
 
 export const SPEEDS = [1, 2, 4] as const;
 
+/** How long a round's results stay up while playing: long enough to read, even at 4×. */
+export function recapHold(speed: number): number {
+	return Math.max(2500, 4000 / speed);
+}
+
 let nextId = 1;
 
 /** How long a step stays on screen at 1×, so the table reads like the game did. */
@@ -43,6 +48,8 @@ export class ReplayPlayer implements TableSource {
 	bursts = $state<Burst[]>([]);
 	bubbles = $state<Bubble[]>([]);
 	said = $state('');
+	/** The round's results are up, as they were at the table, until the next move or a tap. */
+	recap = $state(false);
 
 	// The table's live-game state, fixed for a replay: nothing is dealt, held up or tappable.
 	readonly busy = false;
@@ -131,6 +138,7 @@ export class ReplayPlayer implements TableSource {
 		clearTimeout(this.bannerTimer);
 		this.toast = null;
 		this.banner = null;
+		this.recap = false;
 		this.clearTalk();
 		this.show(Math.max(0, Math.min(this.last, Math.round(frame))));
 	}
@@ -141,6 +149,7 @@ export class ReplayPlayer implements TableSource {
 		const step = this.replay.step(this.frame);
 		const before = this.view;
 		this.show(this.frame + 1, step, before);
+		this.recap = !!step?.events.some((e) => e.type === 'round_ended');
 		if (step) this.animate(step, before);
 		this.talk(this.frame);
 		return true;
@@ -153,12 +162,20 @@ export class ReplayPlayer implements TableSource {
 	play() {
 		if (this.frame >= this.last) this.seek(0);
 		this.playing = true;
-		this.schedule(450);
+		this.schedule(450 / this.speed);
 	}
 
 	pause() {
 		this.playing = false;
 		this.stopTimer();
+	}
+
+	/** Puts the results away and carries on: the next deal, or the next step when paused. */
+	closeRecap() {
+		if (!this.recap) return;
+		this.recap = false;
+		if (this.playing) this.schedule(250);
+		else this.next();
 	}
 
 	toggle() {
@@ -168,7 +185,7 @@ export class ReplayPlayer implements TableSource {
 
 	cycleSpeed() {
 		this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length];
-		if (this.playing) this.schedule(200);
+		if (this.playing) this.schedule(200 / this.speed);
 	}
 
 	destroy() {
@@ -189,8 +206,9 @@ export class ReplayPlayer implements TableSource {
 			}
 			// Leave time to read chat sent at this point.
 			const chat = this.placed.some((l) => l.frame === this.frame && l.text !== undefined);
-			this.schedule((pause(this.replay.step(this.frame - 1)) + (chat ? 1500 : 0)) / this.speed);
-		}, delay / this.speed);
+			const wait = (pause(this.replay.step(this.frame - 1)) + (chat ? 1500 : 0)) / this.speed;
+			this.schedule(this.recap ? Math.max(wait, recapHold(this.speed)) : wait);
+		}, delay);
 	}
 
 	private stopTimer() {

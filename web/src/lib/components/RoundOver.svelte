@@ -10,9 +10,11 @@
 		/** Online guests wait for this host to deal; null when this device can deal. */
 		waitingFor?: string | null;
 		onnext: () => void;
+		/** Shown in a replay: the button just carries on, and the seek bar stays usable below. */
+		replay?: boolean;
 	}
 
-	let { view, result, waitingFor = null, onnext }: Props = $props();
+	let { view, result, waitingFor = null, onnext, replay = false }: Props = $props();
 
 	const leaders = $derived(roundLeaders(result));
 	const leaderNames = $derived(joinNames(leaders.map((id) => view.players[id].name)));
@@ -28,10 +30,13 @@
 	const n = $derived(view.players.length);
 	const matchOver = $derived(view.phase.phase === 'match_over');
 	let primary = $state<HTMLButtonElement>();
-	$effect(() => primary?.focus());
+	// A replay keeps focus where it was, so its keyboard controls carry on working.
+	$effect(() => {
+		if (!replay) primary?.focus();
+	});
 </script>
 
-<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="round-title">
+<div class="overlay" class:replay role="dialog" aria-modal={!replay} aria-labelledby="round-title">
 	<div class="burst" data-motion="still" aria-hidden="true"></div>
 	<div class="panel">
 		<span class="eyebrow">Round {result.round} results</span>
@@ -94,7 +99,7 @@
 			<p class="waiting" role="status">Waiting for {waitingFor} to deal round {result.round + 1}</p>
 		{:else}
 			<button bind:this={primary} type="button" class="btn {matchOver ? 'btn-amber' : 'btn-sky'} next" onclick={onnext}>
-				{matchOver ? 'Final results' : `Deal round ${result.round + 1}`}
+				{replay ? (matchOver ? 'Close' : 'Continue') : matchOver ? 'Final results' : `Deal round ${result.round + 1}`}
 			</button>
 		{/if}
 	</div>
@@ -112,6 +117,10 @@
 		padding: 16px;
 		animation: fade 240ms ease both;
 		overflow: hidden;
+	}
+
+	.overlay.replay {
+		bottom: var(--replay-bar);
 	}
 
 	.burst {
