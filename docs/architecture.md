@@ -62,13 +62,16 @@ One device hosts and runs the engine. Everyone else is a guest: their device sen
   - The host announces itself to each new peer (`host`): its public key, its signature over the room code and `epoch`, and a one-time challenge sent only to that peer.
   - The guest checks the signature and, once it knows the seats, that the key owns the seat the announcer names. It then answers that peer only with `hello`: its public key and a signature over the room and challenge.
   - A captured signature is useless for any other challenge or room, so nobody can take someone else's seat or collect anything replayable.
-  - Guests accept game messages (`lobby`, `sync`, `update`, `nope`, `closed`) only from the peer they verified as host.
+  - Guests accept game messages (`lobby`, `sync`, `step`, `seats`, `nope`, `closed`) only from the peer they verified as host.
   - Every incoming message is shape-checked (`isMessage`) before it's used.
-- **Moves:** guests send `act`. The host decides which seat a move is for from the key the sending peer proved, never from the message. It applies the move and sends everyone `update`: the new view, the events, the seats, who's connected, and a backup of the whole game. Guests run the same event handling as the host, so sounds, card flights, toasts and history all match.
+- **Moves:** guests send `act`. The host decides which seat a move is for from the key the sending peer proved, never from the message. It applies the move and sends everyone a `step` of about 100 bytes: a running number `seq`, the move (or a bot taking or handing back a seat), and `check`, a checksum of the host's save afterwards.
+  - Each guest keeps its own copy of the engine, loaded from the whole game in `sync` when it joins or rejoins, and applies every step to it. The engine is deterministic (the shuffle's state is part of the game), so every copy stays identical. Guests run the same event handling as the host, so sounds, card flights, toasts and history all match.
+  - A guest that sees a gap in `seq`, a step its copy refuses, or a checksum that doesn't match asks for `resync`, and the host sends `sync` again. Messages stay small however long the game runs, and every device always has the whole game.
+  - Seat changes (someone connects, drops, or opens a replay) go out as `seats`, without the game.
 - **Rules of the table:** only the host can end the game; anyone can deal the next round; bots run on the host and flip their opening pair straight away.
 - **Someone leaves:** after WebRTC notices (about 10 seconds), their seat shows *away*. If they're holding up the game, the host sees "Let a bot play for Jess". The bot (`Game::set_bot`) keeps their seat, cards and total, and gives the seat back the moment they rejoin from Home. "Play again" gives anyone still away a stand-in bot automatically.
 - **The host leaves:** guests show "Waiting for … to reconnect" and wait 10 seconds in case it's just a reload. Then the first connected person in seat order (`successionRank`; never bots or stand-ins) takes over:
-  - It loads the latest backup into its own engine and bumps the `epoch`.
+  - It promotes its own copy of the game to the real one (nothing is unwound) and bumps the `epoch`.
   - It announces itself, and everyone re-sends `hello`.
   - Each later person in line waits another 6 seconds, in case the one before them is gone too.
 - **A host comes back:**
@@ -90,7 +93,7 @@ The daily deal seeds the engine with `dailySeed(date)` (FNV-1a of the local date
 
 ### Replays
 
-The engine keeps a move log on every game: the table as first dealt (`record.start`) plus each accepted move, packed as short strings (`"2s13"`: seat, action, row, column). It travels inside the save, so an online host's backups carry it to guests too. `strato::Replay` rebuilds any frame from it, with checkpoints every 32 moves so seeking stays quick; frame k is the table after k moves. Saves from before the log existed load fine and just can't be replayed.
+The engine keeps a move log on every game: the table as first dealt (`record.start`) plus each accepted move, packed as short strings (`"2s13"`: seat, action, row, column). It travels inside the save, and every online guest builds the same log in its own copy. `strato::Replay` rebuilds any frame from it, with checkpoints every 32 moves so seeking stays quick; frame k is the table after k moves. Saves from before the log existed load fine and just can't be replayed.
 
 When a match ends, the store files it in IndexedDB (`src/lib/game/archive.ts`, database `strato`, store `games`), keeping the newest 10, daily deals included. Its id hashes the first deal, so the same game saved twice is kept once. `ReplayPlayer` (`replay.svelte.ts`) implements the same `TableSource` the live store does, so `Table.svelte` draws a replay exactly as that device saw the game, with `ReplayBar` as the seek bar and controls. Online, watching a replay never leaves the room: the guest sends `{t:'watching'}`, seats show a "replay" tag, and if the host deals again the bar offers Join.
 

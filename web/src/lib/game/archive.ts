@@ -1,6 +1,7 @@
 // The last few finished games, kept on this device so they can be replayed later.
 
 import type { Difficulty, GameView, PlayerId, RoundResult } from '../engine/types';
+import { checksum } from '../net/protocol';
 
 /** How many finished games to keep, daily deals included. */
 export const KEEP = 10;
@@ -24,16 +25,6 @@ export interface ArchivedGame {
 	online: boolean;
 }
 
-/** FNV-1a, as text. */
-function hash(text: string): string {
-	let h = 0x811c9dc5;
-	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 0x01000193);
-	}
-	return (h >>> 0).toString(36);
-}
-
 /** The archive entry for a finished game, or null when its save kept no move log. */
 export function archiveEntry(
 	save: string,
@@ -54,7 +45,7 @@ export function archiveEntry(
 	// Plain copies: IndexedDB can't store the live (proxied) state these may come from.
 	const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 	return {
-		id: hash(JSON.stringify(start)),
+		id: checksum(JSON.stringify(start)),
 		at,
 		save,
 		history: plain(history),

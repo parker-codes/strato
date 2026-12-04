@@ -25,13 +25,15 @@ import {
 	type Identity
 } from '../net/identity';
 import {
+	checksum,
 	hostOnlyReason,
 	isMessage,
 	newRoomCode,
 	successionRank,
 	uniqueName,
 	type LobbySeat,
-	type Message
+	type Message,
+	type Op
 } from '../net/protocol';
 import { archiveEntry, archiveGame, listGames, type ArchivedGame } from './archive';
 import { dealDuration, focusPlayer, faceUpCount } from './logic';
@@ -491,8 +493,7 @@ export class GameStore {
 
 	/** The finished game on the table, ready to archive or replay; null if it kept no move log. */
 	finishedGame(): ArchivedGame | null {
-		// Guests have no engine of their own; the host's backup of the whole game has the log.
-		const save = this.online?.role === 'guest' ? this.backup : (this.engine?.save() ?? null);
+		const save = (this.online?.role === 'guest' ? this.mirror : this.engine)?.save() ?? null;
 		if (!save || !this.view) return null;
 		const mine = this.online
 			? this.online.mine
@@ -540,7 +541,7 @@ export class GameStore {
 	/** Host: seats changed outside a move; tell everyone. */
 	private broadcastSeats() {
 		if (this.online?.status === 'lobby') this.broadcastLobby();
-		else this.sendConnected();
+		else this.sendSeats();
 	}
 
 	// ---- online play: one device hosts and runs the engine; the others send moves and show what it sends ----
@@ -555,8 +556,12 @@ export class GameStore {
 	private peerKey = new Map<string, string>();
 	/** Host only: the one-time challenge sent to each peer, consumed by its hello. */
 	private challenges = new Map<string, string>();
-	/** Guest only: the newest full game from the host, for taking over if it disappears. */
-	private backup: string | null = null;
+	/** Guest only: its own copy of the game, kept in step with the host's, for taking over if it disappears. */
+	private mirror: Engine | null = null;
+	/** The last step this device applied (guest) or sent (host). */
+	private seq = 0;
+	/** Guest only: asked the host for the whole game and waiting for it. */
+	private resyncing = false;
 	/** Guest only: the current host's game seat (-1 in the lobby), for settling two hosts at once. */
 	private hostSeat = -1;
 	/** Guest only: when we started following the current host. */
@@ -693,7 +698,7 @@ export class GameStore {
 		this.room?.send({ t: 'hello', pub: this.identity.pub, sig, name }, peer);
 	}
 
-	/** What every update carries so any guest could take over. */
+	/** The whole game, as a joining guest gets it. */
 	private shared() {
 		const online = this.online!;
 		return {
@@ -794,7 +799,8 @@ export class GameStore {
 		this.view = this.engine.view();
 		this.note(`A bot is playing for ${name}`);
 		this.persist();
-		this.sendConnected();
+		this.sendStep({ t: 'bot', player, bot: 'intermediate' });
+		this.sendSeats();
 		this.scheduleBot();
 	}
 
@@ -872,11 +878,16 @@ export class GameStore {
 				this.engine.setBot(index, null);
 				this.view = this.engine.view();
 				this.note(`${seat.name} is back`);
+				this.sendStep({ t: 'bot', player: index, bot: null });
 			}
 			this.mapSeats();
 			this.syncGuest(peer);
-			this.sendConnected();
+			this.sendSeats();
 			this.persist();
+			return;
+		}
+		if (m.t === 'resync') {
+			if (this.peerKey.has(peer)) this.syncGuest(peer);
 			return;
 		}
 		if (m.t === 'watching') {
@@ -921,7 +932,7 @@ export class GameStore {
 		if (online.status === 'lobby') this.broadcastLobby();
 		else {
 			this.mapSeats();
-			this.sendConnected();
+			this.sendSeats();
 		}
 	}
 
@@ -929,8 +940,16 @@ export class GameStore {
 		if (this.online) this.room?.send({ t: 'lobby', epoch: this.online.epoch, seats: this.online.seats });
 	}
 
-	private sendConnected() {
-		if (this.online && this.view) this.room?.send({ t: 'update', view: this.view, events: [], ...this.shared() });
+	/** Host: who's sitting where and who's connected changed, but not the game. */
+	private sendSeats() {
+		if (this.online) this.room?.send({ t: 'seats', seats: this.online.seats, connected: this.online.connected });
+	}
+
+	/** Host: every guest applies the same change to its own copy, so no one needs the whole game again. */
+	private sendStep(op: Op) {
+		if (this.online?.role !== 'host' || !this.engine) return;
+		this.seq += 1;
+		this.room?.send({ t: 'step', seq: this.seq, op, check: checksum(this.engine.save()) });
 	}
 
 	private syncGuest(peer: string) {
@@ -940,6 +959,7 @@ export class GameStore {
 		this.room?.send(
 			{
 				t: 'sync',
+				seq: this.seq,
 				seat,
 				view: this.view,
 				log: this.log,
@@ -1027,10 +1047,14 @@ export class GameStore {
 				online.status = 'lobby';
 				this.screen = 'lobby';
 				break;
-			case 'sync':
+			case 'sync': {
 				this.resetTransient();
 				this.setPending(false);
-				this.backup = m.backup;
+				this.mirror?.free();
+				const mirror = Engine.load(m.backup);
+				this.mirror = isEngineError(mirror) ? null : mirror;
+				this.seq = m.seq;
+				this.resyncing = false;
 				online.seats = m.seats;
 				online.me = m.seat;
 				online.mine = [m.seat];
@@ -1050,24 +1074,19 @@ export class GameStore {
 				{
 					const phase = m.view.phase.phase;
 					this.overlay = phase === 'match_over' ? 'match' : phase === 'round_over' ? 'round' : 'none';
+					// Missed the end while away: keep it for replays now (the same game is only kept once).
+					if (phase === 'match_over') void this.archive();
 				}
 				this.screen = 'game';
 				break;
-			case 'update': {
-				const before = this.view;
-				this.setPending(false);
-				this.backup = m.backup;
+			}
+			case 'step':
+				this.applyStep(m);
+				break;
+			case 'seats':
 				online.seats = m.seats;
 				online.connected = m.connected;
-				online.status = 'playing';
-				this.view = m.view;
-				if (m.events.length) {
-					this.react(m.events, before);
-					const cleared = m.events.some((e) => e.type === 'column_cleared');
-					this.syncFocus(before?.phase.phase === 'round_over', cleared ? 1600 : 1100);
-				}
 				break;
-			}
 			case 'nope':
 				this.setPending(false);
 				this.showToast(m.message, 'plain');
@@ -1077,6 +1096,37 @@ export class GameStore {
 				this.showToast(`${online.hostName || 'The host'} ended the game`, 'plain');
 				this.leaveOnline(true);
 				break;
+		}
+	}
+
+	/** Guest: applies the host's change to this device's copy; a gap or a mismatch asks for the whole game. */
+	private applyStep(m: { seq: number; op: Op; check: string }) {
+		const mirror = this.mirror;
+		// Before the first sync (joining, or back from away) steps mean nothing yet.
+		if (this.online?.status !== 'playing' || !mirror || this.resyncing || m.seq <= this.seq) return;
+		const before = this.view;
+		let events: GameEvent[] = [];
+		let ok = m.seq === this.seq + 1;
+		if (ok && m.op.t === 'act') {
+			const result = mirror.apply(m.op.player, m.op.action);
+			ok = result.ok;
+			if (result.ok) events = result.events;
+		} else if (ok && m.op.t === 'bot') ok = mirror.setBot(m.op.player, m.op.bot).ok;
+		if (!ok || checksum(mirror.save()) !== m.check) {
+			this.resyncing = true;
+			if (this.hostPeer) this.room?.send({ t: 'resync' }, this.hostPeer);
+			return;
+		}
+		this.seq = m.seq;
+		this.setPending(false);
+		this.view = mirror.view();
+		if (m.op.t === 'bot') {
+			const name = this.view.players[m.op.player]?.name;
+			this.note(m.op.bot ? `A bot is playing for ${name}` : `${name} is back`);
+		} else if (events.length) {
+			this.react(events, before);
+			const cleared = events.some((e) => e.type === 'column_cleared');
+			this.syncFocus(before?.phase.phase === 'round_over', cleared ? 1600 : 1100);
 		}
 	}
 
@@ -1101,11 +1151,11 @@ export class GameStore {
 		if (!online) return;
 		const me = this.myName();
 		if (!me) return;
-		const playing = online.status === 'away' && this.backup;
-		if (playing) {
-			const engine = Engine.load(this.backup!);
-			if (isEngineError(engine)) return;
+		const engine = online.status === 'away' ? this.mirror : null;
+		const playing = engine !== null;
+		if (engine) {
 			this.engine = engine;
+			this.mirror = null;
 			this.setup = {
 				names: online.seats.map((s) => s.name),
 				bots: online.seats.map((s) => s.bot),
@@ -1210,7 +1260,10 @@ export class GameStore {
 		this.room = null;
 		this.hostPeer = null;
 		this.hostSeat = -1;
-		this.backup = null;
+		this.mirror?.free();
+		this.mirror = null;
+		this.seq = 0;
+		this.resyncing = false;
 		this.peerKey.clear();
 		this.challenges.clear();
 		this.online = null;
@@ -1328,9 +1381,7 @@ export class GameStore {
 		const fresh = before?.phase.phase === 'round_over';
 		this.syncFocus(fresh, cleared ? 1600 : 1100);
 		this.persist();
-		if (this.online?.role === 'host' && this.view) {
-			this.room?.send({ t: 'update', view: this.view, events: result.events, ...this.shared() });
-		}
+		this.sendStep({ t: 'act', player, action });
 		return true;
 	}
 

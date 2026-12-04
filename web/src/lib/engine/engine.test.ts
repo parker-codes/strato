@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { archiveEntry, newest } from '../game/archive';
 import { focusPlayer, narrate } from '../game/logic';
+import { checksum } from '../net/protocol';
 import { DEFAULT_RULES, Engine, isEngineError, loadEngine, Replay, type GameView } from './index';
 
 beforeAll(async () => {
@@ -164,6 +165,32 @@ describe('engine through WebAssembly', () => {
 		// The whole match, log included, stays small: ten fit easily on a phone.
 		expect(save.length).toBeLessThan(40_000);
 		replay.free();
+	});
+
+	it("keeps a guest's copy identical to the host's from moves and bot hand-offs alone", () => {
+		const host = create(['Ana', 'Ben', 'Cy'], 4);
+		const guest = Engine.load(host.save());
+		if (isEngineError(guest)) throw new Error(guest.message);
+		const random = rng(4);
+		let steps = 0;
+		while (host.view().phase.phase !== 'match_over') {
+			steps++;
+			// Now and then someone drops and a bot stands in, then hands back.
+			if (steps % 25 === 0) {
+				const bot = steps % 50 === 0 ? null : 'intermediate';
+				expect(host.setBot(1, bot).ok).toBe(true);
+				expect(guest.setBot(1, bot).ok).toBe(true);
+			} else {
+				const legal = host.legalActions();
+				const [player, action] = legal[Math.floor(random() * legal.length)];
+				expect(host.apply(player, action).ok).toBe(true);
+				expect(guest.apply(player, action).ok).toBe(true);
+			}
+			expect(checksum(guest.save())).toBe(checksum(host.save()));
+		}
+		expect(guest.view()).toEqual(host.view());
+		host.free();
+		guest.free();
 	});
 
 	it('says no replay for an old save and refuses a damaged log', () => {

@@ -31,6 +31,11 @@ export type ApplyResult = { ok: true; events: GameEvent[] } | { ok: false; error
 export class Engine {
 	private constructor(private game: WasmGame) {}
 
+	/** Releases the game's WebAssembly memory; the engine can't be used after. */
+	free() {
+		this.game.free();
+	}
+
 	static create(setup: Setup): Engine | EngineError {
 		try {
 			return new Engine(new WasmGame(JSON.stringify(setup)));
