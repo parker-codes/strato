@@ -297,9 +297,9 @@ Then there were the moments worth keeping. Something wild would happen mid-game 
 
 So now every finished game can be **watched back like a video**, with a seek bar split into rounds, play and pause, step forward and back, and 1×, 2× and 4× speed. The results screen shows how everyone's totals moved round by round, right above the Watch replay button.
 
-![The results screen with a chart of each player's total per round, and a Watch replay button](images/match-over.png)
+![Two phones. Left: the results of a three-round match, Parker and the Master bot Mira tied on 39, with a "How it unfolded" chart of everyone's totals per round above Watch replay. Right: the replay on the real table, partway through round 2, with a seek bar split into rounds and play, step and speed controls](images/match-over.png)
 
-![A replay playing on the real table, with a seek bar split into rounds and video-style controls at the bottom](images/replay.png)
+![The same kind of replay on a laptop, with every player's grid across the top and the controls along the bottom](images/replay.png)
 
 Under the hood, the engine keeps a compact log of every accepted move. Each move is a few characters: `2s13` means *seat 2 swapped into row 1, column 3*. To jump to any moment, the replay starts from the nearest checkpoint (one every 32 moves) and re-runs the moves from there, so seeking stays instant. The last ten games are kept on your device.
 
