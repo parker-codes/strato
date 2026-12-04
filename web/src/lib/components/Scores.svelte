@@ -1,16 +1,14 @@
 <script lang="ts">
 	import { flip } from 'svelte/animate';
-	import { slide } from 'svelte/transition';
 	import type { GameView, RoundResult } from '../engine/types';
 	import { avatarColor, standings } from '../game/logic';
 
 	interface Props {
 		view: GameView;
 		history: RoundResult[];
-		log: string[];
 	}
 
-	let { view, history, log }: Props = $props();
+	let { view, history }: Props = $props();
 	const rows = $derived(standings(view));
 	const target = $derived(view.rules.target_score);
 	const max = $derived(Math.max(target, ...rows.map((r) => r.total)));
@@ -48,13 +46,6 @@
 			{/each}
 		{/each}
 	</div>
-{/if}
-
-{#if log.length}
-	<h3>This round</h3>
-	<ol class="log" reversed>
-		{#each [...log].reverse() as line, i (log.length - i)}<li in:slide={{ duration: 180 }}>{line}</li>{/each}
-	</ol>
 {/if}
 
 <style>
@@ -140,20 +131,5 @@
 	.doubled {
 		color: var(--coral);
 		font-weight: 700;
-	}
-
-	.log li:first-child {
-		color: var(--text);
-	}
-
-	.log {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		font-size: 14px;
-		color: var(--soft);
 	}
 </style>

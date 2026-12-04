@@ -21,10 +21,17 @@
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') onclose();
 	}
+
+	/** A blurred or animated ancestor would pin a fixed sheet to itself and clip it, so sheets live on the body. */
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return { destroy: () => node.remove() };
+	}
 </script>
 
 <svelte:window {onkeydown} />
 
+<div class="layer" use:portal>
 <div class="scrim" role="presentation" onclick={onclose}></div>
 <div class="sheet {placement}" role="dialog" aria-modal="true" aria-label={title}>
 	<header>
@@ -38,6 +45,7 @@
 	<div class="body">
 		{@render children()}
 	</div>
+</div>
 </div>
 
 <style>

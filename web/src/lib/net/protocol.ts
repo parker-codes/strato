@@ -17,10 +17,38 @@ export interface LobbySeat {
 	local?: boolean;
 }
 
+/** The quick reactions, in picker order. Anything else is dropped. */
+export const REACTIONS = ['😂', '😭', '😁', '😢', '😱'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+/** The host's table-talk switches. */
+export interface Talk {
+	chat: boolean;
+	reactions: boolean;
+}
+
+export const TALK_ON: Talk = { chat: true, reactions: true };
+
+/** Longest chat message, in characters as people see them. */
+export const MAX_CHAT = 140;
+
+/** A chat message or reaction, stamped by the host with who sent it and where it falls among the moves. */
+export interface TalkLine {
+	id: number;
+	seat: PlayerId;
+	/** The round it was sent in, and how many move-log lines that round had by then. */
+	round: number;
+	at: number;
+	text?: string;
+	emoji?: Reaction;
+}
+
 export type ToHost =
 	/** Signs the host's one-time challenge, proving the device holds the key for its seat. */
 	| { t: 'hello'; pub: JsonWebKey; sig: string; name: string }
-	| { t: 'act'; action: Action };
+	| { t: 'act'; action: Action }
+	| { t: 'say'; text: string }
+	| { t: 'react'; emoji: Reaction };
 
 /** Everything a guest needs to take over as host if this one disappears. */
 interface Shared {
@@ -29,6 +57,8 @@ interface Shared {
 	/** The full engine save. It includes the deck order, the price of letting any device take over. */
 	backup: string;
 	connected: boolean[];
+	/** Missing from hosts running an older version, which means both are on. */
+	talk?: Talk;
 }
 
 export type ToGuest =
@@ -51,8 +81,11 @@ export type ToGuest =
 			log: string[];
 			history: RoundResult[];
 			hostName: string;
+			/** Recent table talk, so someone rejoining sees what they missed. */
+			lines?: TalkLine[];
 	  })
 	| (Shared & { t: 'update'; view: GameView; events: GameEvent[] })
+	| { t: 'talk'; line: TalkLine }
 	| { t: 'nope'; message: string }
 	| { t: 'closed' };
 
@@ -119,7 +152,7 @@ function isKey(k: unknown): k is JsonWebKey {
 	return !!j && typeof j === 'object' && typeof j.x === 'string' && typeof j.y === 'string';
 }
 
-const TYPES = new Set(['hello', 'act', 'host', 'lobby', 'sync', 'update', 'nope', 'closed']);
+const TYPES = new Set(['hello', 'act', 'say', 'react', 'host', 'lobby', 'sync', 'update', 'talk', 'nope', 'closed']);
 const MAX_SEATS = 8;
 
 /** At most 8 seats, each with a unique key, so keyed lists can't be broken by a bad host. */
@@ -134,6 +167,24 @@ function okPlayers(players: unknown): boolean {
 	return players.every((p, i) => p && typeof p === 'object' && (p as { id?: unknown }).id === i);
 }
 
+function okTalk(talk: unknown): boolean {
+	if (talk === undefined) return true;
+	const t = talk as Record<string, unknown> | null;
+	return !!t && typeof t === 'object' && typeof t.chat === 'boolean' && typeof t.reactions === 'boolean';
+}
+
+const isReaction = (e: unknown): e is Reaction => typeof e === 'string' && (REACTIONS as readonly string[]).includes(e);
+
+export function isTalkLine(l: unknown): l is TalkLine {
+	const x = l as Record<string, unknown> | null;
+	if (!x || typeof x !== 'object') return false;
+	const ints = [x.id, x.seat, x.round, x.at].every((n) => Number.isInteger(n) && (n as number) >= 0);
+	if (!ints || (x.seat as number) >= MAX_SEATS) return false;
+	// Exactly one of a message (already cleaned by the host, so short) or a reaction.
+	if (x.text !== undefined) return x.emoji === undefined && typeof x.text === 'string' && x.text.length > 0 && x.text.length <= 1000;
+	return isReaction(x.emoji);
+}
+
 /** Peers can send anything; only well-formed messages get through to the game. */
 export function isMessage(m: unknown): m is Message {
 	if (!m || typeof m !== 'object') return false;
@@ -144,6 +195,12 @@ export function isMessage(m: unknown): m is Message {
 			return isKey(x.pub) && typeof x.sig === 'string' && typeof x.name === 'string';
 		case 'act':
 			return !!x.action && typeof x.action === 'object';
+		case 'say':
+			return typeof x.text === 'string' && x.text.length <= 2000;
+		case 'react':
+			return isReaction(x.emoji);
+		case 'talk':
+			return isTalkLine(x.line);
 		case 'host':
 			return (
 				typeof x.epoch === 'number' &&
@@ -165,7 +222,12 @@ export function isMessage(m: unknown): m is Message {
 				typeof x.backup === 'string' &&
 				!!view &&
 				okPlayers(view.players) &&
-				(x.t === 'update' ? Array.isArray(x.events) : Array.isArray(x.log) && Array.isArray(x.history))
+				okTalk(x.talk) &&
+				(x.t === 'update'
+					? Array.isArray(x.events)
+					: Array.isArray(x.log) &&
+						Array.isArray(x.history) &&
+						(x.lines === undefined || (Array.isArray(x.lines) && x.lines.length <= 200)))
 			);
 		}
 		case 'nope':

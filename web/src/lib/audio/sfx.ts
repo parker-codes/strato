@@ -130,6 +130,14 @@ export const sfx = {
 	roundWin() {
 		[523, 659].forEach((f, i) => brass(f, i * 0.12, 0.3, 0.06));
 	},
+	/** Someone's reaction popping up: a quiet bubbly blip. */
+	pop() {
+		blip(520, 980, 0.07, 'sine', 0, 0.05);
+	},
+	/** A chat message arriving: one soft high note. */
+	chat() {
+		blip(1320, 1320, 0.08, 'sine', 0, 0.04);
+	},
 	/** Ta-ta-ta-TAAA on a held chord, with a drum under the last note. */
 	fanfare() {
 		[0, 0.15, 0.3].forEach((d) => brass(392, d, 0.13, 0.07));

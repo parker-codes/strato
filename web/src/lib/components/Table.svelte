@@ -13,10 +13,14 @@
 	import RulesSheet from './RulesSheet.svelte';
 	import MatchOver from './MatchOver.svelte';
 	import RoundOver from './RoundOver.svelte';
+	import ReactionPicker from './ReactionPicker.svelte';
 	import Scores from './Scores.svelte';
 	import Sheet from './Sheet.svelte';
+	import TableTalk from './TableTalk.svelte';
+	import TalkLayer from './TalkLayer.svelte';
+	import Toggle from './Toggle.svelte';
 
-	let panel = $state<'none' | 'scores' | 'menu' | 'rules' | 'end' | 'leave' | 'peek'>('none');
+	let panel = $state<'none' | 'scores' | 'talk' | 'menu' | 'rules' | 'end' | 'leave' | 'peek'>('none');
 	let peekId = $state<PlayerId | null>(null);
 
 	const view = $derived(game.view!);
@@ -33,8 +37,13 @@
 	let insets = $state(0);
 	/** Height the draw area overflowed by at this screen size; it only grows, so cards never cover the prompt. */
 	let squeeze = $state(0);
+	/** Online on a wide screen, Table talk sits in a column at the side instead of a sheet. */
+	const DOCK = 320;
+	let dockOpen = $state(true);
+	const canDock = $derived(game.online !== null && vw >= 1180);
+	const docked = $derived(canDock && dockOpen);
 	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
-	const layout = $derived(tableLayout(vw, vh - insets - squeeze, n));
+	const layout = $derived(tableLayout(docked ? vw - DOCK : vw, vh - insets - squeeze, n));
 
 	$effect(() => {
 		void [vw, vh, n];
@@ -390,9 +399,23 @@
 	function close() {
 		panel = 'none';
 	}
+
+	function openTalk() {
+		if (canDock) dockOpen = !dockOpen;
+		else panel = panel === 'talk' ? 'none' : 'talk';
+	}
+
+	// Widening the window with the sheet open would show the feed twice.
+	$effect(() => {
+		if (canDock && panel === 'talk') panel = 'none';
+	});
+
+	const talk = $derived(online?.talk ?? null);
+	const showPicker = $derived(online?.status === 'playing' && !!talk?.reactions && online.mine.length > 0);
 </script>
 
 <p class="visually-hidden" role="status" aria-live="polite">{game.toast?.text ?? ''}</p>
+<p class="visually-hidden" role="status" aria-live="polite">{game.said}</p>
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
@@ -400,7 +423,8 @@
 	bind:this={tableEl}
 	class="table"
 	class:all={layout.all}
-	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px"
+	class:docked
+	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px; --dock: {DOCK}px"
 	inert={panel !== 'none' || game.overlay !== 'none'}
 >
 	<header>
@@ -422,18 +446,42 @@
 		<div class="tools">
 			<button
 				type="button"
+				class="icon-btn talk-btn"
+				aria-label={online ? `Table talk${game.unread ? `, ${game.unread} unread` : ''}` : 'This round'}
+				aria-pressed={canDock ? docked : panel === 'talk'}
+				onclick={openTalk}
+			>
+				{#if online}
+					<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+						><path
+							d="M4 4h12a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 14H9l-4 3v-3H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 4Z"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.9"
+							stroke-linejoin="round"
+						/></svg
+					>
+				{:else}
+					<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+						><path d="M7 5h10M7 10h10M7 15h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" /><circle
+							cx="3.5"
+							cy="5"
+							r="1.2"
+							fill="currentColor"
+						/><circle cx="3.5" cy="10" r="1.2" fill="currentColor" /><circle cx="3.5" cy="15" r="1.2" fill="currentColor" /></svg
+					>
+				{/if}
+				{#if game.unread && !docked}<span class="badge" aria-hidden="true">{Math.min(game.unread, 99)}</span>{/if}
+			</button>
+			<button
+				type="button"
 				class="icon-btn"
-				aria-label="Scores and history"
+				aria-label="Scores"
 				aria-pressed={panel === 'scores'}
 				onclick={() => (panel = panel === 'scores' ? 'none' : 'scores')}
 			>
 				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
 					><path d="M4 16V9M10 16V4M16 16v-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg
-				>
-			</button>
-			<button type="button" class="icon-btn" aria-label="How to play" onclick={() => (panel = 'rules')}>
-				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
-					><path d="M7.4 7.4a2.6 2.6 0 1 1 3.7 2.4c-.7.3-1.1.9-1.1 1.6v.6" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" /><circle cx="10" cy="15.2" r="1.3" fill="currentColor" /></svg
 				>
 			</button>
 			<button type="button" class="icon-btn" aria-label="Menu" onclick={() => (panel = 'menu')}>
@@ -449,7 +497,7 @@
 		{#each view.players as p (p.id)}
 			<button type="button" class="seat" data-player={p.id} onclick={() => peek(p.id)} aria-label="See {p.name}'s cards">
 				<span class="ring" class:turn={p.id === ringId}>
-					<span class="avatar" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
+					<span class="avatar" data-avatar={p.id} style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 				</span>
 				<span class="seat-name">{p.name}</span>
 				{#if p.bot}<span class="bot-tag">bot</span>
@@ -465,7 +513,7 @@
 		{#each others as p (p.id)}
 			<div class="opp" class:next={p.id === ringId}>
 				<div class="opp-head">
-					<span class="avatar sm" style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
+					<span class="avatar sm" data-avatar={p.id} style="background: {avatarColor(p.id)}"><PlayerIcon bot={p.bot !== null} /></span>
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
 					<span class="opp-score" aria-label="showing {p.visible_score}"><span class="word">showing</span><strong>{p.visible_score}</strong></span>
 				</div>
@@ -537,6 +585,9 @@
 				</div>
 				<span class="pile-label hand">In hand</span>
 			</div>
+			{#if showPicker}
+				<div class="react-spot"><ReactionPicker onpick={(emoji) => game.sendReaction(emoji)} /></div>
+			{/if}
 		</div>
 
 		<div class="actions">
@@ -582,7 +633,7 @@
 						oncell={(r, c) => game.tapCell(me.id, r, c)}
 					/>
 					<div class="me-foot">
-						<span class="avatar xs" style="background: {avatarColor(me.id)}"><PlayerIcon bot={me.bot !== null} /></span>
+						<span class="avatar xs" data-avatar={me.id} style="background: {avatarColor(me.id)}"><PlayerIcon bot={me.bot !== null} /></span>
 						<strong>{me.name}</strong>
 						{#if me.bot}<span class="bot-tag inline">{me.bot} bot</span>{/if}
 						<span>showing {me.visible_score} · total {me.total}</span>
@@ -594,6 +645,24 @@
 </div>
 
 <p class="rotate">Rotate to portrait</p>
+
+{#if docked}
+	<aside class="dock" aria-label="Table talk">
+		<div class="dock-head">
+			<h2>Table talk</h2>
+			<button type="button" class="icon-btn" aria-label="Hide table talk" onclick={() => (dockOpen = false)}>
+				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+					><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
+				>
+			</button>
+		</div>
+		<TableTalk />
+	</aside>
+{/if}
+
+{#if game.overlay === 'none'}
+	<TalkLayer bursts={game.bursts} bubbles={game.bubbles} name={(seat) => game.name(seat)} />
+{/if}
 
 {#each flights as f (f.id)}
 	<div
@@ -608,53 +677,64 @@
 
 {#if panel === 'scores'}
 	<Sheet title="Scores" onclose={close}>
-		<Scores {view} history={game.history} log={game.log} />
+		<Scores {view} history={game.history} />
+	</Sheet>
+{:else if panel === 'talk'}
+	<Sheet title={online ? 'Table talk' : 'This round'} onclose={close}>
+		<div class="talk-sheet"><TableTalk /></div>
 	</Sheet>
 {:else if panel === 'menu'}
 	<Sheet title="Menu" onclose={close}>
 		<div class="menu">
-			<button
-				type="button"
-				class="btn-ghost"
-				onclick={() => game.saveSettings({ muted: !game.settings.muted })}
-			>
-				Sound: {game.settings.muted ? 'off' : 'on'}
-			</button>
-			{#if hapticsSupported}
-				<button
-					type="button"
-					class="btn-ghost"
-					onclick={() => game.saveSettings({ haptics: !game.settings.haptics })}
-				>
-					Vibration: {game.settings.haptics ? 'on' : 'off'}
-				</button>
+			<section class="switches">
+				<h3>This device</h3>
+				<Toggle checked={!game.settings.muted} onchange={(on) => game.saveSettings({ muted: !on })}>Sound</Toggle>
+				{#if hapticsSupported}
+					<Toggle checked={game.settings.haptics} onchange={(haptics) => game.saveSettings({ haptics })}>Vibration</Toggle>
+				{/if}
+				{#if online && talk}
+					<Toggle checked={game.settings.muteReactions} onchange={(mute) => game.setMuteReactions(mute)}
+						>Mute others’ reactions</Toggle
+					>
+				{/if}
+			</section>
+			{#if online?.role === 'host' && talk}
+				<section class="switches">
+					<h3>Table talk</h3>
+					<Toggle checked={talk.chat} onchange={(chat) => game.setTalk({ chat })}>Chat</Toggle>
+					<Toggle checked={talk.reactions} onchange={(reactions) => game.setTalk({ reactions })}>Emoji reactions</Toggle>
+				</section>
 			{/if}
-			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
-			{#if online}
-				<button
-					type="button"
-					class="btn-ghost"
-					onclick={() => {
-						if (online.role === 'host') panel = 'leave';
-						else {
+			<div class="menu-actions">
+				<button type="button" class="btn btn-navy wide" onclick={() => (panel = 'rules')}>How to play</button>
+				{#if online}
+					<button
+						type="button"
+						class="btn btn-navy"
+						onclick={() => {
+							if (online.role === 'host') panel = 'leave';
+							else {
+								close();
+								game.leaveOnline(true);
+							}
+						}}>Leave game</button
+					>
+				{:else}
+					<button
+						type="button"
+						class="btn btn-navy"
+						onclick={() => {
 							close();
-							game.leaveOnline(true);
-						}
-					}}>Leave game</button
-				>
-			{:else}
-				<button
-					type="button"
-					class="btn-ghost"
-					onclick={() => {
-						close();
-						game.home();
-					}}>Main menu</button
-				>
-			{/if}
-			{#if !online || online.role === 'host'}
-				<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game</button>
-			{/if}
+							game.home();
+						}}>Main menu</button
+					>
+				{/if}
+				{#if !online || online.role === 'host'}
+					<button type="button" class="btn btn-coral" onclick={() => (panel = 'end')}>End game</button>
+				{:else}
+					<span></span>
+				{/if}
+			</div>
 		</div>
 	</Sheet>
 {:else if panel === 'rules'}
@@ -1091,6 +1171,7 @@
 	}
 
 	.piles {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 12px;
@@ -1280,16 +1361,126 @@
 		gap: 10px;
 	}
 
-	.menu .btn-ghost {
-		width: 100%;
-		justify-content: flex-start;
-		height: 48px;
-		font-size: 15px;
+	/* Phones: beside the piles, clear of the move buttons. Wider screens: the draw area's empty corner. */
+	.react-spot {
+		position: absolute;
+		top: 50%;
+		right: -58px;
+		width: 46px;
+		height: 46px;
+		margin-top: -23px;
+		z-index: 6;
 	}
 
-	.danger {
-		color: var(--coral) !important;
-		border-color: rgba(248, 113, 96, 0.5) !important;
+	@media (min-width: 700px) {
+		.piles {
+			position: static;
+		}
+
+		.react-spot {
+			top: auto;
+			right: 0;
+			bottom: 0;
+			margin-top: 0;
+		}
+	}
+
+	.switches {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.switches h3 {
+		margin: 0;
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.talk-sheet {
+		height: min(62dvh, 560px);
+		display: flex;
+		flex-direction: column;
+	}
+
+	.talk-btn {
+		position: relative;
+	}
+
+	.badge {
+		position: absolute;
+		top: -5px;
+		right: -5px;
+		min-width: 18px;
+		height: 18px;
+		padding: 0 5px;
+		box-sizing: border-box;
+		border-radius: 9px;
+		background: var(--amber);
+		color: var(--ink);
+		font-size: 11px;
+		font-weight: 700;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.table.docked {
+		margin-right: var(--dock);
+	}
+
+	.dock {
+		position: fixed;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		width: var(--dock-w, 320px);
+		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 14px 16px 16px;
+		box-sizing: border-box;
+		background: var(--surface);
+		border-left: 1px solid var(--line);
+	}
+
+	.dock-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.dock-head h2 {
+		margin: 0;
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 18px;
+	}
+
+	.dock :global(.talk) {
+		flex: 1;
+		min-height: 0;
+	}
+
+	.menu-actions {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 12px 10px;
+		margin-top: 6px;
+		/* Room for the buttons' raised edge. */
+		padding-bottom: 5px;
+	}
+
+	.menu-actions .wide {
+		grid-column: 1 / -1;
+	}
+
+	.menu-actions .btn {
+		padding: 0 10px;
+		font-size: 15px;
 	}
 
 	.confirm {
