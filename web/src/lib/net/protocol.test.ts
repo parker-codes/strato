@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	cleanCode,
+	hostOnlyReason,
 	isCode,
 	isMessage,
 	newRoomCode,
@@ -102,5 +103,20 @@ describe('message validation', () => {
 		expect(isMessage(update([{ id: 0 }, { id: 1 }]))).toBe(true);
 		expect(isMessage(update([{ id: 0 }, { id: 0 }]))).toBe(false);
 		expect(isMessage(update([{ id: '0"] *' }]))).toBe(false);
+	});
+});
+
+describe('host-only moves', () => {
+	it('keeps dealing the next round and ending the game with the host', () => {
+		expect(hostOnlyReason({ type: 'start_next_round' }, 'Ana')).toBe('Only Ana can deal the next round');
+		expect(hostOnlyReason({ type: 'end_match' }, 'Ana')).toBe('Only Ana can end the game');
+	});
+
+	it('lets guests make their own turns', () => {
+		expect(hostOnlyReason({ type: 'draw_from_deck' }, 'Ana')).toBeNull();
+		expect(hostOnlyReason({ type: 'take_discard' }, 'Ana')).toBeNull();
+		expect(hostOnlyReason({ type: 'flip_to_start', row: 0, col: 0 }, 'Ana')).toBeNull();
+		expect(hostOnlyReason({ type: 'swap', row: 1, col: 2 }, 'Ana')).toBeNull();
+		expect(hostOnlyReason({ type: 'discard_and_flip', row: 2, col: 3 }, 'Ana')).toBeNull();
 	});
 });

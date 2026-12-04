@@ -738,7 +738,12 @@
 {#if replay}
 	<ReplayBar player={replay} />
 {:else if game.overlay === 'round' && view.last_round}
-	<RoundOver {view} result={view.last_round} onnext={() => game.nextRound()} />
+	<RoundOver
+		{view}
+		result={view.last_round}
+		waitingFor={online && online.role === 'guest' ? online.hostName : null}
+		onnext={() => game.nextRound()}
+	/>
 {:else if game.overlay === 'match'}
 	<MatchOver
 		{view}
