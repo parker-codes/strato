@@ -490,7 +490,7 @@ export class GameStore {
 	// ---- replays ----
 
 	/** The finished game on the table, ready to archive or replay; null if it kept no move log. */
-	private finishedGame(): ArchivedGame | null {
+	finishedGame(): ArchivedGame | null {
 		// Guests have no engine of their own; the host's backup of the whole game has the log.
 		const save = this.online?.role === 'guest' ? this.backup : (this.engine?.save() ?? null);
 		if (!save || !this.view) return null;
@@ -1040,7 +1040,9 @@ export class GameStore {
 				this.view = m.view;
 				this.log = m.log;
 				this.history = m.history;
-				if (this.replay) this.room?.send({ t: 'watching', on: true }, peer);
+				// Correct the host's copy, e.g. a `false` lost while it was away.
+				const mine = m.seats.find((s) => s.name === m.view.players[m.seat]?.name);
+				if (!!mine?.watching !== !!this.replay) this.room?.send({ t: 'watching', on: !!this.replay }, peer);
 				if (m.view.phase.phase === 'flip_to_start' && m.view.players.every((p) => faceUpCount(p.grid) === 0)) {
 					this.beginDeal();
 				}
@@ -1118,6 +1120,7 @@ export class GameStore {
 			...s,
 			online: s.name === me ? true : s.host || s.local ? false : s.online,
 			host: s.name === me,
+			watching: s.name === me ? !!this.replay : false,
 			// They were on the old host's device; a stand-in bot can play for them from here.
 			local: false
 		}));
@@ -1566,7 +1569,7 @@ export class GameStore {
 			daily: this.daily,
 			online:
 				this.online?.role === 'host'
-					? { code: this.online.code, seats: this.online.seats, epoch: this.online.epoch }
+					? { code: this.online.code, seats: this.online.seats.map((s) => ({ ...s, watching: false })), epoch: this.online.epoch }
 					: null
 		});
 		this.hasSave = stored && this.view?.phase.phase !== 'match_over';

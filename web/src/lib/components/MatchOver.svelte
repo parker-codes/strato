@@ -19,7 +19,8 @@
 		watching?: string[];
 		onagain: () => void;
 		onhome: () => void;
-		onreplay: () => void;
+		/** Absent when the game kept no move log. */
+		onreplay?: () => void;
 	}
 
 	let {
@@ -122,6 +123,7 @@
 				{/if}
 			{/each}
 		</ol>
+		{#if history.length >= 2 || onreplay}
 		<section class="unfolded" aria-label="How it unfolded">
 			{#if history.length >= 2}
 				<div class="chart">
@@ -129,7 +131,7 @@
 					<ScoreChart {history} names={view.players.map((p) => p.name)} />
 				</div>
 			{/if}
-			<button type="button" class="replay" onclick={onreplay}>
+			{#if onreplay}<button type="button" class="replay" onclick={onreplay}>
 				<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
 					><path
 						d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2"
@@ -141,8 +143,9 @@
 					/></svg
 				>
 				Watch replay
-			</button>
+			</button>{/if}
 		</section>
+		{/if}
 		<div class="actions">
 			{#if daily && me}
 				<button type="button" class="btn btn-sky" onclick={share}>{shared ? 'Shared!' : 'Share'}</button>

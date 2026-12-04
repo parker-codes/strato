@@ -23,6 +23,8 @@
 	// The source never changes while the table is mounted: the replay screen mounts its own table.
 	// svelte-ignore state_referenced_locally
 	const src: TableSource = replay ?? game;
+	// Read once the results show; a save from before move logs can't be replayed.
+	const replayable = $derived(!replay && game.overlay === 'match' && game.finishedGame() !== null);
 
 	let panel = $state<'none' | 'scores' | 'menu' | 'rules' | 'end' | 'leave' | 'peek'>('none');
 	let peekId = $state<PlayerId | null>(null);
@@ -753,7 +755,7 @@
 		online={online !== null}
 		history={game.history}
 		watching={online?.seats.flatMap((s) => (s.watching ? [s.name] : [])) ?? []}
-		onreplay={() => game.openReplay()}
+		onreplay={replayable ? () => game.openReplay() : undefined}
 		onagain={() => game.playAgain()}
 		onhome={() => (online ? game.leaveOnline(true) : game.home())}
 	/>

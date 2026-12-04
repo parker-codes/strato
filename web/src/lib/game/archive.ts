@@ -88,6 +88,7 @@ export function isArchivedGame(g: unknown): g is ArchivedGame {
 		typeof x.at === 'number' &&
 		typeof x.save === 'string' &&
 		Array.isArray(x.names) &&
+		Array.isArray(x.bots) &&
 		Array.isArray(x.totals) &&
 		Array.isArray(x.winners) &&
 		Array.isArray(x.mine) &&
@@ -154,7 +155,7 @@ export async function archiveGame(entry: ArchivedGame, profile = ''): Promise<Ar
 				if (typeof g?.id !== 'string' || !keep.has(g.id)) store.delete(g?.id as IDBValidKey);
 			}
 		};
-		await done(tx);
+		if (!(await done(tx))) console.warn("Couldn't keep this game for replays", tx.error);
 	} catch (e) {
 		// Storage full or refused: the game just isn't kept.
 		console.warn("Couldn't keep this game for replays", e);

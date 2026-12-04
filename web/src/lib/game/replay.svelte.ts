@@ -92,6 +92,10 @@ export class ReplayPlayer implements TableSource {
 	seek(frame: number) {
 		this.stopTimer();
 		this.playing = false;
+		clearTimeout(this.toastTimer);
+		clearTimeout(this.bannerTimer);
+		this.toast = null;
+		this.banner = null;
 		this.show(Math.max(0, Math.min(this.last, Math.round(frame))));
 	}
 
@@ -183,15 +187,15 @@ export class ReplayPlayer implements TableSource {
 				case 'drew_from_deck':
 				case 'took_discard':
 					sfx.slide();
-					this.onMotion?.({ kind: 'draw', from: e.type === 'drew_from_deck' ? 'deck' : 'discard', value: e.value });
+					this.motion({ kind: 'draw', from: e.type === 'drew_from_deck' ? 'deck' : 'discard', value: e.value });
 					break;
 				case 'swapped':
 					sfx.place();
-					this.onMotion?.({ kind: 'swap', player: e.player, row: e.row, col: e.col, placed: e.placed, discarded: e.discarded });
+					this.motion({ kind: 'swap', player: e.player, row: e.row, col: e.col, placed: e.placed, discarded: e.discarded });
 					break;
 				case 'discarded_held':
 					sfx.slide();
-					this.onMotion?.({ kind: 'discard', value: held?.value ?? e.value });
+					this.motion({ kind: 'discard', value: held?.value ?? e.value });
 					break;
 				case 'column_cleared': {
 					const id = nextId++;
@@ -214,6 +218,11 @@ export class ReplayPlayer implements TableSource {
 					break;
 			}
 		}
+	}
+
+	/** A card flight takes 440ms; at 4× steps come faster than that, so cards just appear. */
+	private motion(m: Motion) {
+		if (this.speed < 4) this.onMotion?.(m);
 	}
 
 	private showToast(text: string, tone: Toast['tone']) {

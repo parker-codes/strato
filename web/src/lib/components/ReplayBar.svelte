@@ -26,9 +26,9 @@
 
 	function onkeydown(e: KeyboardEvent) {
 		const el = e.target as HTMLElement | null;
-		// Buttons and the seek slider already answer their own keys.
-		if (el?.closest('button, input, [role="dialog"]') || e.metaKey || e.ctrlKey || e.altKey) return;
-		if (e.key === ' ' || e.key === 'k') {
+		// Fields and the seek slider answer their own keys; a focused button answers Space itself.
+		if (el?.closest('input, textarea, select, [contenteditable], [role="dialog"]') || e.metaKey || e.ctrlKey || e.altKey) return;
+		if ((e.key === ' ' && !el?.closest('button, a')) || e.key === 'k') {
 			e.preventDefault();
 			player.toggle();
 		} else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
