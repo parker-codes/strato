@@ -24,7 +24,7 @@ If you've never played, here's all you need for the rest of this post:
 - On your turn you **draw** from the deck or **take** the top of the discard pile. Then you either **swap** it into your grid, or (if you drew it) **discard** it and **flip** one of your hidden cards.
 - If you can get **three matching cards in a column**, then the whole column disappears.
 - When someone flips the last card in their grid, everyone else gets **one last turn**. If the person who went out doesn't have the lowest score (and scored above zero), **their score doubles**. Going out early is a gamble.
-- Play rounds until someone reaches 100. **Lowest total wins.**
+- The rounds continue until someone reaches 100. **Lowest total wins.**
 
 ![The Strato table on a phone: Parker and two bots as avatars at the top, the deck and a 10 on the discard pile in the middle, a 2 in hand, and the choice between Keep + swap or Discard + flip above Parker's grid](images/table-phone.png)
 
