@@ -119,15 +119,55 @@ In spring of 2023 I came back for a burst of work on the rules: turns, scoring, 
 
 I knew the engine was still missing some big pieces before anyone could actually play a game on it. My last test from that era was a full scripted game between two players, and it was commented out, with a note halfway through: `// TODO: figure out who goes first`. Finishing those pieces was the next job, but instead the project got put to the side, and it stayed there for three and a half years.
 
-## Chapter 2 (2026): the feature that broke my favourite code
+## Chapter 2 (2026): a table for friends and bots
 
-When I came back to Strato, I knew which feature I wanted most: **a daily deal**. Like Wordle, but for cards. Everyone in the world gets the exact same cards today, plays one round against the same two bots, and compares scores.
+When I came back to Strato, I came back with a fresh perspective, and I knew which feature I wanted most: **a full table, whoever's around**. Friends on their own phones, one phone passed around the couch, and bots in any empty seat, all mixed into the same game.
 
-There's no server in this picture. I wanted the whole game to be a static website. So every phone has to work out today's cards **on its own**, and they all have to get the **same answer**.
+That one goal shaped the rebuild. Bots and people had to be interchangeable seats, the rules had to run the same way on every phone, and I didn't want a game server in the middle.
+
+### Rust for the rules, Svelte for the table
+
+The 2022 plan had the whole app in Rust. This time I split it along a different line: **the rules are Rust, everything you see and touch is [SvelteKit](https://svelte.dev/)**.
+
+![Three boxes: the Rust rules engine (no I/O, whole game is one value, apply works on a copy), the WebAssembly bridge (JSON in and out: new, apply, view, legal_actions, bot_action, save, load), and the SvelteKit table (turns taps into actions and events into animation, never re-implements a rule, installable PWA). Below: no server, saves for free, same game everywhere](images/architecture.png)
+
+**The engine is a pure state machine.** It has no idea it's in a browser. It doesn't read the clock, touch the network or draw anything. You give it a move; it gives you back what happened.
+
+```rust
+// Validate on a copy, and only commit if the move was legal.
+pub fn apply(&mut self, player: PlayerId, action: Action) -> Result<Vec<Event>, RuleError>
+```
+
+A few design choices that paid off over and over:
+
+- **A bad move changes nothing.** `apply` works on a clone of the game and only keeps it if the move was legal. There's no half-applied state to clean up, ever.
+- **Events, not diffs.** The engine returns a list like `card_flipped`, `swapped`, `column_cleared`, `round_ended`. The app plays sounds and animations straight from that list instead of comparing before-and-after states.
+- **A view that can't cheat.** `view()` returns only what players are allowed to see. Face-down cards are just "hidden". The bots get this same view, so the type system guarantees they can't peek at the deck.
+- **`legal_actions()`.** The engine can list every move that would work right now. Bots choose from it, tests fuzz with it, and the app uses it to highlight what you can tap.
+
+**WebAssembly is the bridge.** [wasm-pack](https://rustwasm.github.io/wasm-pack/) compiles the engine into a 460 KB WebAssembly file (about 120 KB compressed). The wrapper is intentionally boring: every call takes JSON and returns JSON. On the TypeScript side there's a thin typed layer, and one firm rule for the codebase: **the web app never re-implements a game rule.** If the UI wants to know something, it asks the engine.
+
+**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works on a plane. On Android your phone gives a little buzz when you flip, clear a column or win.
+
+The other rule I held myself to: **no scrolling, on any screen**. A card table should fit the device you're holding, from a small 360×640 phone through foldables to a laptop. On phones the other players shrink to avatars you can tap to peek at; on wider screens everyone's grid is laid out across the top.
+
+![The same game on a laptop: every player's grid across the top, the piles in the middle, and your own grid at the bottom](images/table-desktop.png)
+
+### Bots in any seat
+
+Strato has three bots, **Novice**, **Intermediate** and **Master**, and they were the first thing I built on top of the new engine. To the engine, a bot is just another seat. It gets the same `view()` a person gets, chooses from the same `legal_actions()`, and its move goes through the same `apply()`. So a bot can sit anywhere: fill out a table when you're playing alone, play alongside friends sharing one phone, or take over an online seat when someone drops out.
+
+The levels differ in how carefully they play. Novice makes plenty of mistakes on purpose, Intermediate makes a few, and Master makes none: it plays the best move it can find, every time.
+
+## Chapter 3: the feature that broke my favourite code
+
+With people and bots sharing a table, the next feature I wanted was **a daily deal**. Like Wordle, but for cards. Everyone in the world gets the exact same cards today, plays one round against the same two bots, and compares scores.
+
+There's no server in this picture: Strato is a static website. So every phone has to work out today's cards **on its own**, and they all have to get the **same answer**.
 
 My lovely human shuffle couldn't do that.
 
-The problem is the first line: `rand::thread_rng()`. That asks the device for fresh randomness every time. My phone and your phone would shuffle differently, every single time. That's what you want from a shuffle, until you want two phones to agree.
+The problem is the first line of that 2022 code: `rand::thread_rng()`. That asks the device for fresh randomness every time. My phone and your phone would shuffle differently, every single time. That's what you want from a shuffle, until you want two phones to agree.
 
 ### Seeds, explained without the maths
 
@@ -183,34 +223,6 @@ That one property ended up powering:
 | Replays | Re-run the moves to rebuild any moment of any game |
 | Bot testing | Thousands of seeded matches that replay identically when a test fails |
 
-## Chapter 3: Rust for the rules, Svelte for the table
-
-The 2022 plan had the whole app in Rust. This time I split it along a different line: **the rules are Rust, everything you see and touch is [SvelteKit](https://svelte.dev/)**.
-
-![Three boxes: the Rust rules engine (no I/O, whole game is one value, apply works on a copy), the WebAssembly bridge (JSON in and out: new, apply, view, legal_actions, bot_action, save, load), and the SvelteKit table (turns taps into actions and events into animation, never re-implements a rule, installable PWA). Below: no server, saves for free, same game everywhere](images/architecture.png)
-
-**The engine is a pure state machine.** It has no idea it's in a browser. It doesn't read the clock, touch the network or draw anything. You give it a move; it gives you back what happened.
-
-```rust
-// Validate on a copy, and only commit if the move was legal.
-pub fn apply(&mut self, player: PlayerId, action: Action) -> Result<Vec<Event>, RuleError>
-```
-
-A few design choices that paid off over and over:
-
-- **A bad move changes nothing.** `apply` works on a clone of the game and only keeps it if the move was legal. There's no half-applied state to clean up, ever.
-- **Events, not diffs.** The engine returns a list like `card_flipped`, `swapped`, `column_cleared`, `round_ended`. The app plays sounds and animations straight from that list instead of comparing before-and-after states.
-- **A view that can't cheat.** `view()` returns only what players are allowed to see. Face-down cards are just "hidden". The bots get this same view, so the type system guarantees they can't peek at the deck.
-- **`legal_actions()`.** The engine can list every move that would work right now. Bots choose from it, tests fuzz with it, and the app uses it to highlight what you can tap.
-
-**WebAssembly is the bridge.** [wasm-pack](https://rustwasm.github.io/wasm-pack/) compiles the engine into a 460 KB WebAssembly file (about 120 KB compressed). The wrapper is intentionally boring: every call takes JSON and returns JSON. On the TypeScript side there's a thin typed layer, and one firm rule for the codebase: **the web app never re-implements a game rule.** If the UI wants to know something, it asks the engine.
-
-**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works on a plane. On Android your phone gives a little buzz when you flip, clear a column or win.
-
-The other rule I held myself to: **no scrolling, on any screen**. A card table should fit the device you're holding, from a small 360×640 phone through foldables to a laptop. On phones the other players shrink to avatars you can tap to peek at; on wider screens everyone's grid is laid out across the top.
-
-![The same game on a laptop: every player's grid across the top, the piles in the middle, and your own grid at the bottom](images/table-desktop.png)
-
 ## Chapter 4: online play with no game server
 
 I didn't want to run a server. Servers cost money, need accounts, and eventually get turned off. I wanted Strato to keep working long after I stop paying attention to it. So online play is **peer-to-peer**: the phones talk directly to each other.
@@ -260,7 +272,7 @@ Once Strato was in friends' hands, the to-do list stopped coming from me.
 
 ### "The bots are too easy"
 
-Strato has three bots: Novice, Intermediate and Master. They only ever see what a human player would see. Players told me they weren't hard enough: the Master bot just wasn't a master.
+Players told me the bots weren't hard enough: the Master bot just wasn't a master.
 
 Before changing anything, I wanted a way to measure "harder". So I **froze a copy of the original bots** and used it as a yardstick: put a bot at a three-seat table against two copies of the old Master, play 3,000 matches, and count points per round. Lower is better.
 
