@@ -125,6 +125,13 @@ export function uniqueName(name: string, taken: string[]): string {
 	for (let n = 2; ; n++) if (!taken.includes(`${base} ${n}`)) return `${base} ${n}`;
 }
 
+/** Why a guest may not send this move (only the host moves the match along), or null if they may. */
+export function hostOnlyReason(action: Action, hostName: string): string | null {
+	if (action.type === 'end_match') return `Only ${hostName} can end the game`;
+	if (action.type === 'start_next_round') return `Only ${hostName} can deal the next round`;
+	return null;
+}
+
 /**
  * Who takes over when the host disappears: connected people in seat order, skipping the old host.
  * Each device waits a little longer the further down the list it is, so normally only one steps up.
