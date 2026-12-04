@@ -240,11 +240,11 @@ export class GameStore {
 	feedViews = 0;
 	/** Host only: the id for the next chat line. */
 	private lineId = 1;
-	// Senders hold themselves to tighter limits than the host enforces, so network jitter never drops a message silently.
+	// The host allows the same rate with a bigger burst, since jitter can bunch messages; never a faster sustained rate.
 	private sendChat = new RateLimit(5, 1000);
 	private sendReact = new RateLimit(6, 300);
-	private chatLimit = new RateLimit(8, 800);
-	private reactLimit = new RateLimit(10, 200);
+	private chatLimit = new RateLimit(7, 1000);
+	private reactLimit = new RateLimit(8, 300);
 	/** A guest sent a move and is waiting for the host to apply it. */
 	private pending = $state(false);
 	private room: Room | null = null;
