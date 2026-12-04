@@ -102,3 +102,31 @@ describe('message validation', () => {
 		expect(isMessage(update([{ id: '0"] *' }]))).toBe(false);
 	});
 });
+
+describe('table talk messages', () => {
+	it('accepts chat and the five reactions only', () => {
+		expect(isMessage({ t: 'say', text: 'hi' })).toBe(true);
+		expect(isMessage({ t: 'say', text: 5 })).toBe(false);
+		expect(isMessage({ t: 'say', text: 'x'.repeat(2001) })).toBe(false);
+		expect(isMessage({ t: 'react', emoji: '😂' })).toBe(true);
+		expect(isMessage({ t: 'react', emoji: '💩' })).toBe(false);
+	});
+
+	it('checks the lines the host relays', () => {
+		const line = { id: 1, seat: 2, round: 1, at: 0 };
+		expect(isMessage({ t: 'talk', line: { ...line, text: 'hi' } })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, emoji: '😱' } })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, text: 'hi', emoji: '😱' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, text: '' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, seat: 9, text: 'hi' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, seat: -1, text: 'hi' } })).toBe(false);
+		expect(isMessage({ t: 'talk', line })).toBe(false);
+	});
+
+	it('accepts the host switches on updates, and their absence from older hosts', () => {
+		const update = { t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] };
+		expect(isMessage({ ...update, talk: { chat: true, reactions: false } })).toBe(true);
+		expect(isMessage({ ...update, talk: { chat: 'yes', reactions: false } })).toBe(false);
+		expect(isMessage(update)).toBe(true);
+	});
+});

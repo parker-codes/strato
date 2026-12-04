@@ -26,11 +26,16 @@ import {
 } from '../net/identity';
 import {
 	isMessage,
+	isTalkLine,
 	newRoomCode,
 	successionRank,
+	TALK_ON,
 	uniqueName,
 	type LobbySeat,
-	type Message
+	type Message,
+	type Reaction,
+	type Talk,
+	type TalkLine
 } from '../net/protocol';
 import { dealDuration, focusPlayer, faceUpCount } from './logic';
 import {
@@ -44,6 +49,7 @@ import {
 	recordRound,
 	type StatsData
 } from './stats';
+import { addBurst, BURST_MS, cleanChat, KEEP_LINES, RateLimit, speaker, type Burst } from './talk';
 
 // In development `?profile=b` makes a tab a separate device (its own key and storage), so tabs can play each other.
 const PROFILE =
@@ -73,6 +79,15 @@ export interface Online {
 	hostName: string;
 	/** How many times the host has changed hands; the newest host wins. */
 	epoch: number;
+	/** The host's switches for chat and reactions. */
+	talk: Talk;
+}
+
+/** A chat message shown for a moment next to its sender's avatar. */
+export interface Bubble {
+	id: number;
+	seat: PlayerId;
+	text: string;
 }
 
 export interface Toast {
@@ -104,11 +119,15 @@ export interface Settings {
 	rules: Rules;
 	/** Name used for online games. */
 	myName: string;
+	/** Chat and reactions for games this device hosts. */
+	talk: Talk;
+	/** Hide other people's floating reactions on this device. */
+	muteReactions: boolean;
 }
 
 interface Saved {
 	/** Set when this device hosted the game online, so a reload can reopen the room. */
-	online?: { code: string; seats: LobbySeat[]; epoch?: number } | null;
+	online?: { code: string; seats: LobbySeat[]; epoch?: number; talk?: Talk } | null;
 	game: string;
 	/** The daily deal's date, when this game is one. */
 	daily?: string | null;
@@ -124,7 +143,9 @@ const DEFAULT_SETTINGS: Settings = {
 	bots: [null, null],
 	shuffleSeats: true,
 	rules: DEFAULT_RULES,
-	myName: ''
+	myName: '',
+	talk: TALK_ON,
+	muteReactions: false
 };
 
 function read<T>(key: string): T | null {
@@ -172,8 +193,15 @@ function cleanSettings(raw: unknown): Settings {
 			deck: 'classic',
 			clear_columns: true
 		},
-		myName: typeof s.myName === 'string' ? s.myName.slice(0, 14) : ''
+		myName: typeof s.myName === 'string' ? s.myName.slice(0, 14) : '',
+		talk: cleanTalk(s.talk),
+		muteReactions: s.muteReactions === true
 	};
+}
+
+function cleanTalk(raw: unknown): Talk {
+	const t = (raw && typeof raw === 'object' ? raw : {}) as Partial<Talk>;
+	return { chat: t.chat !== false, reactions: t.reactions !== false };
 }
 
 let nextId = 1;
@@ -197,6 +225,22 @@ export class GameStore {
 	online = $state<Online | null>(null);
 	/** A guest's last online game, offered as "Rejoin" on the home screen. */
 	rejoin = $state<{ code: string; name: string } | null>(null);
+	/** Chat and reactions in this online game, oldest first. */
+	lines = $state<TalkLine[]>([]);
+	/** Reactions floating up from avatars right now. */
+	bursts = $state<Burst[]>([]);
+	/** Chat messages showing next to their senders' avatars right now. */
+	bubbles = $state<Bubble[]>([]);
+	/** Chat messages from others since the Table talk feed was last open. */
+	unread = $state(0);
+	/** Read aloud by screen readers when someone chats or reacts. */
+	said = $state('');
+	/** Set by the table while the Table talk feed is on screen. */
+	feedOpen = false;
+	/** Host only: the id for the next chat line. */
+	private lineId = 1;
+	private chatLimit = new RateLimit(5, 1000);
+	private reactLimit = new RateLimit(6, 300);
 	/** A guest sent a move and is waiting for the host to apply it. */
 	private pending = $state(false);
 	private room: Room | null = null;
@@ -328,6 +372,7 @@ export class GameStore {
 		this.setup = setup;
 		this.history = [];
 		this.log = [];
+		this.clearTalk();
 		this.mode = 'swap';
 		this.view = engine.view();
 		this.screen = 'game';
@@ -353,7 +398,7 @@ export class GameStore {
 			this.daily = typeof saved.daily === 'string' ? saved.daily : null;
 			this.log = Array.isArray(saved.log) ? saved.log : [];
 			if (saved.online?.code) {
-				this.reopenHosting(saved.online.code, saved.online.seats ?? [], saved.online.epoch ?? 0);
+				this.reopenHosting(saved.online.code, saved.online.seats ?? [], saved.online.epoch ?? 0, cleanTalk(saved.online.talk));
 			}
 		}
 		this.resetTransient();
@@ -515,14 +560,15 @@ export class GameStore {
 			mine: [],
 			connected: [],
 			hostName: me,
-			epoch: 0
+			epoch: 0,
+			talk: { ...this.settings.talk }
 		};
 		this.openRoomAs(code);
 		this.screen = 'lobby';
 	}
 
 	/** After a reload, the host reopens the same room so guests reconnect on their own. */
-	private reopenHosting(code: string, seats: LobbySeat[], epoch: number) {
+	private reopenHosting(code: string, seats: LobbySeat[], epoch: number, talk: Talk) {
 		const host = seats.find((s) => s.host);
 		this.online = {
 			role: 'host',
@@ -533,7 +579,8 @@ export class GameStore {
 			mine: [],
 			connected: [],
 			hostName: host?.name ?? 'Host',
-			epoch
+			epoch,
+			talk
 		};
 		void this.ensureKey();
 		this.openRoomAs(code);
@@ -604,7 +651,8 @@ export class GameStore {
 			epoch: online.epoch,
 			seats: online.seats,
 			backup: this.engine?.save() ?? '',
-			connected: online.connected
+			connected: online.connected,
+			talk: online.talk
 		};
 	}
 
@@ -795,7 +843,33 @@ export class GameStore {
 				return;
 			}
 			this.dispatch(seat, m.action, peer);
+			return;
 		}
+		if (m.t === 'say' || m.t === 'react') {
+			const key = this.peerKey.get(peer);
+			const seat = key ? this.seatFor(key) : null;
+			if (seat !== null) this.hostTalk(seat, m.t === 'say' ? { text: m.text } : { emoji: m.emoji });
+		}
+	}
+
+	/** Host: checks a chat message or reaction from `seat` against the switches and limits, then sends it to everyone. */
+	private hostTalk(seat: PlayerId, said: { text: string } | { emoji: Reaction }) {
+		const online = this.online;
+		if (online?.role !== 'host' || online.status !== 'playing' || !this.view) return;
+		const now = performance.now();
+		let line: TalkLine;
+		const base = { id: this.lineId, seat, round: this.view.round, at: this.log.length };
+		if ('text' in said) {
+			const text = cleanChat(said.text);
+			if (!online.talk.chat || !text || !this.chatLimit.take(seat, now)) return;
+			line = { ...base, text };
+		} else {
+			if (!online.talk.reactions || !this.reactLimit.take(seat, now)) return;
+			line = { ...base, emoji: said.emoji };
+		}
+		this.lineId += 1;
+		this.addLine(line);
+		this.room?.send({ t: 'talk', line });
 	}
 
 	private onPeerGone(peer: string) {
@@ -841,6 +915,7 @@ export class GameStore {
 				log: this.log,
 				history: this.history,
 				hostName: this.online.hostName,
+				lines: this.lines,
 				...this.shared()
 			},
 			peer
@@ -862,7 +937,8 @@ export class GameStore {
 			mine: [],
 			connected: [],
 			hostName: '',
-			epoch: 0
+			epoch: 0,
+			talk: TALK_ON
 		};
 		this.rejoin = { code, name: me };
 		write(GUEST_KEY, this.rejoin);
@@ -936,6 +1012,9 @@ export class GameStore {
 				this.view = m.view;
 				this.log = m.log;
 				this.history = m.history;
+				online.talk = m.talk ?? TALK_ON;
+				this.clearTalk();
+				this.lines = (m.lines ?? []).filter(isTalkLine).slice(-KEEP_LINES);
 				if (m.view.phase.phase === 'flip_to_start' && m.view.players.every((p) => faceUpCount(p.grid) === 0)) {
 					this.beginDeal();
 				}
@@ -954,6 +1033,8 @@ export class GameStore {
 				online.connected = m.connected;
 				online.status = 'playing';
 				this.view = m.view;
+				this.noteTalk(online.talk, m.talk ?? TALK_ON, online.hostName);
+				online.talk = m.talk ?? TALK_ON;
 				if (m.events.length) {
 					this.react(m.events, before);
 					const cleared = m.events.some((e) => e.type === 'column_cleared');
@@ -961,6 +1042,9 @@ export class GameStore {
 				}
 				break;
 			}
+			case 'talk':
+				if (online.status === 'playing') this.addLine(m.line);
+				break;
 			case 'nope':
 				this.setPending(false);
 				this.showToast(m.message, 'plain');
@@ -1019,6 +1103,7 @@ export class GameStore {
 		online.role = 'host';
 		online.epoch += 1;
 		online.hostName = me;
+		this.lineId = Math.max(0, ...this.lines.map((l) => l.id)) + 1;
 		this.hostPeer = null;
 		this.peerKey.clear();
 		this.challenges.clear();
@@ -1106,6 +1191,7 @@ export class GameStore {
 		this.peerKey.clear();
 		this.challenges.clear();
 		this.online = null;
+		this.clearTalk();
 		this.setPending(false);
 		if (toHome) {
 			this.resetTransient();
@@ -1188,6 +1274,108 @@ export class GameStore {
 
 	endNow() {
 		this.dispatch(0, { type: 'end_match' });
+	}
+
+	// ---- table talk ----
+
+	/** Sends a chat message from whoever is holding this device. */
+	say(text: string): boolean {
+		const online = this.online;
+		if (!online || online.status !== 'playing' || !online.talk.chat || !cleanChat(text)) return false;
+		return this.talk({ text });
+	}
+
+	/** Sends a quick reaction from whoever is holding this device. */
+	sendReaction(emoji: Reaction) {
+		const online = this.online;
+		if (!online || online.status !== 'playing' || !online.talk.reactions) return;
+		haptics.tap();
+		this.talk({ emoji });
+	}
+
+	private talk(said: { text: string } | { emoji: Reaction }): boolean {
+		const online = this.online!;
+		if (online.role === 'host') {
+			const phase = this.view?.phase;
+			const seat = speaker(online.mine, phase?.phase === 'turn' ? phase.player : this.focus, online.me);
+			if (seat === null) return false;
+			this.hostTalk(seat, said);
+			return true;
+		}
+		if (!this.hostPeer) {
+			this.showToast(`Waiting for ${online.hostName || 'the host'}`, 'plain');
+			return false;
+		}
+		this.room?.send('text' in said ? { t: 'say', text: said.text } : { t: 'react', emoji: said.emoji }, this.hostPeer);
+		return true;
+	}
+
+	/** Host: turns chat or reactions on or off for everyone, mid-game too. */
+	setTalk(patch: Partial<Talk>) {
+		const online = this.online;
+		const talk = { ...(online?.talk ?? this.settings.talk), ...patch };
+		this.saveSettings({ talk });
+		if (online?.role !== 'host') return;
+		if (online.status === 'playing') this.noteTalk(online.talk, talk, online.hostName);
+		online.talk = talk;
+		this.persist();
+		if (online.status === 'playing') this.sendConnected();
+	}
+
+	setMuteReactions(muteReactions: boolean) {
+		this.saveSettings({ muteReactions });
+		if (muteReactions) this.bursts = this.bursts.filter((b) => this.online?.mine.includes(b.seat));
+	}
+
+	/** Records the host flipping a switch in the move log, in the same words on every device. */
+	private noteTalk(before: Talk, after: Talk, host: string) {
+		if (before.chat !== after.chat) this.note(`${host} turned chat ${after.chat ? 'on' : 'off'}`);
+		if (before.reactions !== after.reactions) this.note(`${host} turned reactions ${after.reactions ? 'on' : 'off'}`);
+	}
+
+	private talkTimers = new Set<ReturnType<typeof setTimeout>>();
+
+	private later(ms: number, run: () => void) {
+		const timer = setTimeout(() => {
+			this.talkTimers.delete(timer);
+			run();
+		}, ms);
+		this.talkTimers.add(timer);
+	}
+
+	/** Shows a chat line or reaction that the host has accepted. */
+	private addLine(line: TalkLine) {
+		const online = this.online;
+		if (!online || !this.view?.players[line.seat] || this.lines.some((l) => l.id === line.id)) return;
+		this.lines = [...this.lines.slice(-(KEEP_LINES - 1)), line];
+		const fromHere = online.mine.includes(line.seat);
+		const name = this.name(line.seat);
+		if (line.emoji) {
+			this.said = `${name} reacted ${line.emoji}`;
+			if (fromHere || !this.settings.muteReactions) {
+				this.bursts = addBurst(this.bursts, line.seat, line.emoji, nextId++, performance.now());
+				this.later(BURST_MS + 50, () => (this.bursts = this.bursts.filter((b) => performance.now() - b.born < BURST_MS)));
+				if (!fromHere) sfx.pop();
+			}
+			return;
+		}
+		this.said = `${name} says: ${line.text}`;
+		if (fromHere) return;
+		if (!this.feedOpen) this.unread += 1;
+		sfx.chat();
+		const id = nextId++;
+		this.bubbles = [...this.bubbles.filter((b) => b.seat !== line.seat), { id, seat: line.seat, text: line.text ?? '' }];
+		this.later(3500, () => (this.bubbles = this.bubbles.filter((b) => b.id !== id)));
+	}
+
+	private clearTalk() {
+		for (const t of this.talkTimers) clearTimeout(t);
+		this.talkTimers.clear();
+		this.lines = [];
+		this.bursts = [];
+		this.bubbles = [];
+		this.unread = 0;
+		this.said = '';
 	}
 
 	// ---- plumbing ----
@@ -1459,7 +1647,7 @@ export class GameStore {
 			daily: this.daily,
 			online:
 				this.online?.role === 'host'
-					? { code: this.online.code, seats: this.online.seats, epoch: this.online.epoch }
+					? { code: this.online.code, seats: this.online.seats, epoch: this.online.epoch, talk: this.online.talk }
 					: null
 		});
 		this.hasSave = stored && this.view?.phase.phase !== 'match_over';
