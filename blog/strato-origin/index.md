@@ -157,7 +157,7 @@ The other rule I held myself to: **no scrolling, on any screen**. A card table s
 
 Strato has three bot difficulties to choose from: **Novice**, **Intermediate** and **Master**. The bots were the first thing I built on top of the new engine. To the engine, a bot is just another seat. It gets the same `view()` a person gets, chooses from the same `legal_actions()`, and its move goes through the same `apply()`. So a bot can sit anywhere: fill out a table when you're playing alone, play alongside friends sharing one phone, or take over an online seat when someone drops out.
 
-The levels differ in how carefully they play. Novice makes plenty of mistakes on purpose, Intermediate makes a few, and Master makes none: it plays the best move it can find, every time.
+The levels differ in how carefully they play. Novice makes plenty of mistakes on purpose, Intermediate makes a few, and Master makes none: it plays the best move it can find, every time. I'll get into how they actually decide on a move, and how I made them tougher, later on.
 
 ## Chapter 3: the feature that broke my favourite code
 
