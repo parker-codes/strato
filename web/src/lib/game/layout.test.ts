@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tableLayout } from './logic';
+import { shrinkLayout, tableLayout } from './logic';
 
 describe('tableLayout', () => {
 	it('shows a lone opponent on a tall phone but not on a short one', () => {
@@ -32,5 +32,15 @@ describe('tableLayout', () => {
 				}
 			}
 		}
+	});
+
+	it('keeps every grid on screen in a replay, with smaller cards for the seek bar', () => {
+		const game = tableLayout(1280, 800, 3);
+		expect(game.all).toBe(true);
+		const replay = shrinkLayout(game, 1280, 800, 60);
+		expect(replay.all).toBe(true);
+		expect(replay.cw).toBeLessThan(game.cw);
+		expect(replay.ow).toBeLessThan(game.ow);
+		expect(shrinkLayout(game, 1280, 800, 0)).toBe(game);
 	});
 });

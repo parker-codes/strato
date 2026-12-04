@@ -196,6 +196,7 @@ impl GameBuilder {
             }
             game.begin_turn_silently(first);
         }
+        game.start_record();
         Ok(game)
     }
 }

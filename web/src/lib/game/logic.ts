@@ -1,4 +1,4 @@
-import type { CellView, GameView, PlayerId, RoundResult } from '../engine/types';
+import type { CellView, GameEvent, GameView, PlayerId, ReplayStep, RoundResult } from '../engine/types';
 
 export function faceUpCount(grid: CellView[][]): number {
 	return grid.flat().filter((c) => c.kind === 'revealed').length;
@@ -128,4 +128,60 @@ export function tableLayout(vw: number, vh: number, players: number): TableLayou
 	const minOw = wide || opponents === 1 ? MIN_OW : MIN_OW_PHONE;
 	if (opponents < 1 || ow < minOw || rowWidth > vw - 48) return { all: false, cw: single, ow: 0 };
 	return { all: true, cw: size(ow * 4.2 + OPP_ROW_EXTRA), ow };
+}
+
+/**
+ * The same layout with `reserve` px less height, as a replay's seek bar takes. Keeps the game's choice
+ * of showing every grid, so a replay looks as the game did, and shrinks the cards to make room.
+ */
+export function shrinkLayout(layout: TableLayout, vw: number, vh: number, reserve: number): TableLayout {
+	if (reserve <= 0) return layout;
+	const chrome = (vw >= 700 ? WIDE_CHROME : NARROW_CHROME) + (layout.all ? OPP_ROW_EXTRA : AVATAR_ROW);
+	const scale = Math.min(1, Math.max(0.5, (vh - reserve - chrome) / Math.max(1, vh - chrome)));
+	return { all: layout.all, cw: layout.cw * scale, ow: layout.ow * scale };
+}
+
+/** One line saying what a replayed move did. `before` is the table just before it. */
+export function narrate(step: ReplayStep, before: GameView): string {
+	const name = (id: PlayerId) => before.players[id]?.name ?? `Player ${id + 1}`;
+	const find = <T extends GameEvent['type']>(type: T) =>
+		step.events.find((e): e is Extract<GameEvent, { type: T }> => e.type === type);
+	const who = name(step.player);
+	let line = '';
+	switch (step.action.type) {
+		case 'flip_to_start':
+			line = `${who} flipped a ${find('card_flipped')?.value ?? '?'}`;
+			break;
+		case 'draw_from_deck':
+			line = `${who} drew a ${find('drew_from_deck')?.value ?? '?'}`;
+			break;
+		case 'take_discard':
+			line = `${who} took the ${find('took_discard')?.value ?? '?'}`;
+			break;
+		case 'swap': {
+			const e = find('swapped');
+			const wasHidden = e && before.players[e.player]?.grid[e.row]?.[e.col]?.kind === 'hidden';
+			line = e ? `${who} swapped the ${e.placed} for ${wasHidden ? 'a hidden' : 'a'} ${e.discarded}` : `${who} swapped`;
+			break;
+		}
+		case 'discard_and_flip':
+			line = `${who} discarded the ${find('discarded_held')?.value ?? '?'}, flipped a ${find('card_flipped')?.value ?? '?'}`;
+			break;
+		case 'start_next_round':
+			line = `Round ${find('round_started')?.round ?? before.round + 1} dealt`;
+			break;
+		case 'end_match':
+			line = before.phase.phase === 'round_over' ? 'Final scores' : 'Game ended early';
+			break;
+	}
+	const cleared = find('column_cleared');
+	if (cleared) line += ` · cleared ${cleared.value}s`;
+	const first = find('first_player_chosen');
+	if (first) line += ` · ${name(first.player)} goes first`;
+	if (find('last_round_started')) line += ' · last round';
+	const ended = find('round_ended');
+	if (ended && step.action.type !== 'end_match') line += ` · round ${ended.result.round} over`;
+	const won = find('match_ended');
+	if (won && won.winners.length) line += ` · ${joinNames(won.winners.map(name))} ${won.winners.length > 1 ? 'win' : 'wins'}`;
+	return line;
 }

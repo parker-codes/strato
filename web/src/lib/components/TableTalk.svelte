@@ -1,25 +1,35 @@
 <script lang="ts">
 	// The Table talk feed: this round's moves with chat and reactions where they happened, and a box to chat.
 	import { tick } from 'svelte';
+	import { TALK_ON } from '../net/protocol';
 	import { avatarColor } from '../game/logic';
+	import type { ReplayPlayer } from '../game/replay.svelte';
 	import { game } from '../game/store.svelte';
 	import { buildFeed, chatRoom } from '../game/talk';
 	import PlayerIcon from './PlayerIcon.svelte';
 
-	const online = $derived(game.online);
-	const talk = $derived(online?.talk ?? null);
-	const round = $derived(game.view?.round ?? 1);
-	const feed = $derived(buildFeed(game.log, game.lines, round));
+	/** Set to show a replay's feed up to where it's playing: read only. */
+	let { replay = null }: { replay?: ReplayPlayer | null } = $props();
+
+	const online = $derived(replay ? null : game.online);
+	/** Played online, so there's talk to show; a replay shows its game's. */
+	const isOnline = $derived(replay ? replay.entry.online : online !== null);
+	const talk = $derived(replay ? (replay.entry.lines?.length ? TALK_ON : null) : (online?.talk ?? null));
+	const view = $derived(replay ? replay.view : game.view);
+	const round = $derived(view?.round ?? 1);
+	const feed = $derived(buildFeed(replay ? replay.log : game.log, replay ? replay.lines : game.lines, round));
 	let show = $state<'all' | 'chat' | 'moves'>('all');
 	const items = $derived(
 		show === 'all'
 			? feed
 			: feed.filter((f) => f.kind === 'round' || (show === 'moves' ? f.kind === 'move' : f.kind !== 'move'))
 	);
-	const mine = (seat: number) => online?.mine.includes(seat) ?? false;
+	const mineSeats = $derived(replay ? replay.entry.mine : (online?.mine ?? []));
+	const mine = (seat: number) => mineSeats.includes(seat);
 	/** A shared phone shows who said its own messages too. */
-	const sharedDevice = $derived((online?.mine.length ?? 0) > 1);
-	const isBot = (seat: number) => (game.view?.players[seat]?.bot ?? null) !== null;
+	const sharedDevice = $derived(mineSeats.length > 1);
+	const isBot = (seat: number) => (view?.players[seat]?.bot ?? null) !== null;
+	const name = (seat: number): string => (replay ? replay.name(seat) : game.name(seat));
 
 	let text = $state('');
 	let list = $state<HTMLOListElement>();
@@ -30,6 +40,7 @@
 	let pinned = true;
 
 	$effect(() => {
+		if (replay) return;
 		game.feedViews += 1;
 		game.unread = 0;
 		return () => (game.feedViews -= 1);
@@ -53,7 +64,7 @@
 </script>
 
 <div class="talk">
-	{#if online && (talk?.chat || talk?.reactions)}
+	{#if isOnline && (talk?.chat || talk?.reactions)}
 		<div class="filters" role="group" aria-label="Show">
 			<button type="button" aria-pressed={show === 'all'} onclick={() => (show = 'all')}>Everything</button>
 			<button type="button" aria-pressed={show === 'chat'} onclick={() => (show = 'chat')}>Chat only</button>
@@ -71,14 +82,14 @@
 				{#each item.reacts as r (`${r.seat}${r.emoji}`)}
 					{#if mine(r.seat)}
 						<li class="said me">
-							{#if sharedDevice}<span class="who">{game.name(r.seat)}</span>{/if}
-							<span class="emoji" aria-label="{game.name(r.seat)} reacted {r.emoji}"
+							{#if sharedDevice}<span class="who">{name(r.seat)}</span>{/if}
+							<span class="emoji" aria-label="{name(r.seat)} reacted {r.emoji}"
 								><span class="glyph">{r.emoji}</span>{#if r.count > 1}<small>×{r.count}</small>{/if}</span
 							>
 						</li>
 					{:else}
 						<li class="react">
-							<span class="who">{game.name(r.seat)}</span>
+							<span class="who">{name(r.seat)}</span>
 							<span class="avatar" style="background: {avatarColor(r.seat)}" aria-hidden="true"
 								><PlayerIcon bot={isBot(r.seat)} /></span
 							>
@@ -88,7 +99,7 @@
 				{/each}
 			{:else if mine(item.seat)}
 				<li class="said me">
-					{#if sharedDevice}<span class="who">{game.name(item.seat)}</span>{/if}
+					{#if sharedDevice}<span class="who">{name(item.seat)}</span>{/if}
 					<span class="text">{item.text}</span>
 				</li>
 			{:else}
@@ -97,14 +108,14 @@
 						><PlayerIcon bot={isBot(item.seat)} /></span
 					>
 					<span class="body">
-						<span class="who">{game.name(item.seat)}</span>
+						<span class="who">{name(item.seat)}</span>
 						<span class="text">{item.text}</span>
 					</span>
 				</li>
 			{/if}
 		{/each}
 		{#if items.length <= 1}
-			<li class="empty">{online ? 'Moves, chat and reactions show up here.' : 'Moves show up here.'}</li>
+			<li class="empty">{isOnline ? 'Moves, chat and reactions show up here.' : 'Moves show up here.'}</li>
 		{/if}
 	</ol>
 

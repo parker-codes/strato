@@ -1,7 +1,7 @@
 // Messages between the host (who runs the engine) and guests (who send moves and render views).
 // Any device can become the host if the current one disappears; `epoch` counts those handovers.
 
-import type { Action, Difficulty, GameEvent, GameView, PlayerId, RoundResult } from '../engine/types';
+import type { Action, Difficulty, GameView, PlayerId, RoundResult } from '../engine/types';
 
 export interface LobbySeat {
 	name: string;
@@ -15,6 +15,8 @@ export interface LobbySeat {
 	standIn?: boolean;
 	/** A person playing on the host's own device, passing it round like pass-and-play. */
 	local?: boolean;
+	/** Watching the last game's replay rather than at the table. */
+	watching?: boolean;
 }
 
 /** The quick reactions, in picker order. Anything else is dropped. */
@@ -39,6 +41,8 @@ export interface TalkLine {
 	/** The round it was sent in, and how many move-log lines that round had by then. */
 	round: number;
 	at: number;
+	/** Moves applied when it was sent, so a replay shows it at the right moment. Missing from older hosts. */
+	frame?: number;
 	text?: string;
 	emoji?: Reaction;
 }
@@ -47,10 +51,20 @@ export type ToHost =
 	/** Signs the host's one-time challenge, proving the device holds the key for its seat. */
 	| { t: 'hello'; pub: JsonWebKey; sig: string; name: string }
 	| { t: 'act'; action: Action }
+	/** The guest opened or closed a replay, so the table can show they're not ready yet. */
+	| { t: 'watching'; on: boolean }
+	/** The guest missed a step or its copy of the game drifted; it wants the whole game again. */
+	| { t: 'resync' }
 	| { t: 'say'; text: string }
 	| { t: 'react'; emoji: Reaction };
 
-/** Everything a guest needs to take over as host if this one disappears. */
+/** One change to the game, which every device applies to its own copy. */
+export type Op =
+	| { t: 'act'; player: PlayerId; action: Action }
+	/** A bot takes a seat while its person is away, or hands it back (`bot: null`). */
+	| { t: 'bot'; player: PlayerId; bot: Difficulty | null };
+
+/** The whole game, sent when a guest joins or rejoins, so it could take over as host. */
 interface Shared {
 	epoch: number;
 	seats: LobbySeat[];
@@ -76,6 +90,8 @@ export type ToGuest =
 	| { t: 'lobby'; epoch: number; seats: LobbySeat[] }
 	| (Shared & {
 			t: 'sync';
+			/** The number of the last step in `backup`; the next step is `seq + 1`. */
+			seq: number;
 			seat: PlayerId;
 			view: GameView;
 			log: string[];
@@ -84,7 +100,10 @@ export type ToGuest =
 			/** Recent table talk, so someone rejoining sees what they missed. */
 			lines?: TalkLine[];
 	  })
-	| (Shared & { t: 'update'; view: GameView; events: GameEvent[] })
+	/** `check` is `checksum` of the host's save after the step, so a guest can tell its copy drifted. */
+	| { t: 'step'; seq: number; op: Op; check: string }
+	/** Seats, connections or the host's table-talk switches changed, but not the game. */
+	| { t: 'seats'; seats: LobbySeat[]; connected: boolean[]; talk?: Talk }
 	| { t: 'talk'; line: TalkLine }
 	| { t: 'nope'; message: string }
 	| { t: 'closed' };
@@ -152,7 +171,8 @@ function isKey(k: unknown): k is JsonWebKey {
 	return !!j && typeof j === 'object' && typeof j.x === 'string' && typeof j.y === 'string';
 }
 
-const TYPES = new Set(['hello', 'act', 'say', 'react', 'host', 'lobby', 'sync', 'update', 'talk', 'nope', 'closed']);
+const TYPES = new Set(['hello', 'act', 'watching', 'resync', 'say', 'react', 'host', 'lobby', 'sync', 'step', 'seats', 'talk', 'nope', 'closed']);
+const LEVELS = new Set(['novice', 'intermediate', 'master']);
 const MAX_SEATS = 8;
 
 /** At most 8 seats, each with a unique key, so keyed lists can't be broken by a bad host. */
@@ -165,6 +185,27 @@ function okSeats(seats: unknown): boolean {
 function okPlayers(players: unknown): boolean {
 	if (!Array.isArray(players) || players.length > MAX_SEATS) return false;
 	return players.every((p, i) => p && typeof p === 'object' && (p as { id?: unknown }).id === i);
+}
+
+function isCount(n: unknown): n is number {
+	return typeof n === 'number' && Number.isInteger(n) && n >= 0;
+}
+
+function isOp(op: unknown): op is Op {
+	const o = op as Record<string, unknown> | null;
+	if (!o || typeof o !== 'object' || !isCount(o.player) || o.player >= MAX_SEATS) return false;
+	if (o.t === 'act') return !!o.action && typeof o.action === 'object';
+	return o.t === 'bot' && (o.bot === null || LEVELS.has(o.bot as string));
+}
+
+/** FNV-1a of a save, as text: cheap enough to run on every step. */
+export function checksum(text: string): string {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 0x01000193);
+	}
+	return (h >>> 0).toString(36);
 }
 
 function okTalk(talk: unknown): boolean {
@@ -180,6 +221,7 @@ export function isTalkLine(l: unknown): l is TalkLine {
 	if (!x || typeof x !== 'object') return false;
 	const ints = [x.id, x.seat, x.round, x.at].every((n) => Number.isInteger(n) && (n as number) >= 0);
 	if (!ints || (x.seat as number) >= MAX_SEATS) return false;
+	if (x.frame !== undefined && !isCount(x.frame)) return false;
 	// Exactly one of a message (already cleaned by the host, so short) or a reaction.
 	if (x.text !== undefined) return x.emoji === undefined && typeof x.text === 'string' && x.text.length > 0 && x.text.length <= 1000;
 	return isReaction(x.emoji);
@@ -195,6 +237,8 @@ export function isMessage(m: unknown): m is Message {
 			return isKey(x.pub) && typeof x.sig === 'string' && typeof x.name === 'string';
 		case 'act':
 			return !!x.action && typeof x.action === 'object';
+		case 'watching':
+			return typeof x.on === 'boolean';
 		case 'say':
 			return typeof x.text === 'string' && x.text.length <= 2000;
 		case 'react':
@@ -212,24 +256,29 @@ export function isMessage(m: unknown): m is Message {
 			);
 		case 'lobby':
 			return typeof x.epoch === 'number' && okSeats(x.seats);
-		case 'sync':
-		case 'update': {
+		case 'sync': {
 			const view = x.view as { players?: unknown } | undefined;
 			return (
 				typeof x.epoch === 'number' &&
+				isCount(x.seq) &&
 				okSeats(x.seats) &&
 				Array.isArray(x.connected) &&
 				typeof x.backup === 'string' &&
 				!!view &&
 				okPlayers(view.players) &&
+				isCount(x.seat) &&
+				x.seat < (view.players as unknown[]).length &&
+				typeof x.hostName === 'string' &&
 				okTalk(x.talk) &&
-				(x.t === 'update'
-					? Array.isArray(x.events)
-					: Array.isArray(x.log) &&
-						Array.isArray(x.history) &&
-						(x.lines === undefined || (Array.isArray(x.lines) && x.lines.length <= 200)))
+				Array.isArray(x.log) &&
+				Array.isArray(x.history) &&
+				(x.lines === undefined || (Array.isArray(x.lines) && x.lines.length <= 200))
 			);
 		}
+		case 'step':
+			return isCount(x.seq) && typeof x.check === 'string' && isOp(x.op);
+		case 'seats':
+			return okSeats(x.seats) && Array.isArray(x.connected) && okTalk(x.talk);
 		case 'nope':
 			return typeof x.message === 'string';
 		default:

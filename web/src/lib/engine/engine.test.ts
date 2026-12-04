@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { focusPlayer } from '../game/logic';
-import { DEFAULT_RULES, Engine, isEngineError, loadEngine, type GameView } from './index';
+import { archiveEntry, newest } from '../game/archive';
+import { focusPlayer, narrate } from '../game/logic';
+import { checksum } from '../net/protocol';
+import { DEFAULT_RULES, Engine, isEngineError, loadEngine, Replay, type GameView } from './index';
 
 beforeAll(async () => {
 	const wasm = readFileSync(fileURLToPath(new URL('./pkg/strato_bg.wasm', import.meta.url)));
@@ -138,5 +140,114 @@ describe('engine through WebAssembly', () => {
 			expect(engine.apply(actor, action!).ok).toBe(true);
 		}
 		expect(engine.view().phase.phase).toBe('match_over');
+	});
+
+	it('replays a finished match frame by frame, small enough to keep ten', () => {
+		const engine = create(['Ana', 'Ben', 'Cy'], 9);
+		const random = rng(9);
+		const frames: GameView[] = [engine.view()];
+		while (engine.view().phase.phase !== 'match_over') {
+			const legal = engine.legalActions();
+			const [player, action] = legal[Math.floor(random() * legal.length)];
+			expect(engine.apply(player, action).ok).toBe(true);
+			frames.push(engine.view());
+		}
+		const save = engine.save();
+		const replay = Replay.load(save);
+		if (!(replay instanceof Replay)) throw new Error('no replay');
+		expect(replay.length).toBe(frames.length - 1);
+		for (const frame of [0, 1, 37, frames.length - 1]) expect(replay.view(frame)).toEqual(frames[frame]);
+		expect(replay.rounds.map((f) => replay.view(f).round)).toEqual(
+			Array.from({ length: engine.view().round }, (_, i) => i + 1)
+		);
+		for (let i = 0; i < replay.length; i++) expect(narrate(replay.step(i)!, frames[i])).not.toBe('');
+		expect(replay.step(replay.length)).toBeNull();
+		// The whole match, log included, stays small: ten fit easily on a phone.
+		expect(save.length).toBeLessThan(40_000);
+		replay.free();
+	});
+
+	it("keeps a guest's copy identical to the host's from moves and bot hand-offs alone", () => {
+		const host = create(['Ana', 'Ben', 'Cy'], 4);
+		const guest = Engine.load(host.save());
+		if (isEngineError(guest)) throw new Error(guest.message);
+		const random = rng(4);
+		let steps = 0;
+		while (host.view().phase.phase !== 'match_over') {
+			steps++;
+			// Now and then someone drops and a bot stands in, then hands back.
+			if (steps % 25 === 0) {
+				const bot = steps % 50 === 0 ? null : 'intermediate';
+				expect(host.setBot(1, bot).ok).toBe(true);
+				expect(guest.setBot(1, bot).ok).toBe(true);
+			} else {
+				const legal = host.legalActions();
+				const [player, action] = legal[Math.floor(random() * legal.length)];
+				expect(host.apply(player, action).ok).toBe(true);
+				expect(guest.apply(player, action).ok).toBe(true);
+			}
+			expect(checksum(guest.save())).toBe(checksum(host.save()));
+		}
+		expect(guest.view()).toEqual(host.view());
+		host.free();
+		guest.free();
+	});
+
+	it('keeps a replay of a game ended early, mid-turn', () => {
+		const engine = create(['Ana', 'Ben'], 6);
+		const random = rng(6);
+		for (let i = 0; i < 30; i++) {
+			const legal = engine.legalActions().filter(([, a]) => a.type !== 'end_match');
+			const [player, action] = legal[Math.floor(random() * legal.length)];
+			expect(engine.apply(player, action).ok).toBe(true);
+		}
+		const before = engine.view();
+		expect(engine.apply(0, { type: 'end_match' }).ok).toBe(true);
+		const view = engine.view();
+		expect(view.ended_early).toBe(true);
+		const entry = archiveEntry(engine.save(), view, [], [0], null, false);
+		expect(entry).not.toBeNull();
+		const replay = Replay.load(entry!.save);
+		if (!(replay instanceof Replay)) throw new Error('no replay');
+		expect(replay.length).toBe(31);
+		expect(replay.view(replay.length)).toEqual(view);
+		expect(narrate(replay.step(30)!, before)).toMatch(/ended early/i);
+		replay.free();
+	});
+
+	it('says no replay for an old save and refuses a damaged log', () => {
+		const engine = create(['Ana', 'Ben']);
+		engine.apply(0, { type: 'flip_to_start', row: 0, col: 0 });
+		const old = JSON.parse(engine.save());
+		delete old.record;
+		expect(Replay.load(JSON.stringify(old))).toBeNull();
+		const bad = JSON.parse(engine.save());
+		bad.record.moves[0] = '1s00';
+		expect(isEngineError(Replay.load(JSON.stringify(bad)))).toBe(true);
+	});
+
+	it('narrates moves the way the table saw them', () => {
+		const engine = create(['Ana', 'Ben']);
+		engine.apply(0, { type: 'flip_to_start', row: 0, col: 0 });
+		const replay = Replay.load(engine.save()) as Replay;
+		expect(narrate(replay.step(0)!, replay.view(0))).toMatch(/^Ana flipped a -?\d+$/);
+		replay.free();
+	});
+
+	it('archives a finished game once, newest first, keeping ten', () => {
+		const engine = create(['Ana', 'Ben'], 2);
+		engine.apply(0, { type: 'end_match' });
+		const entry = archiveEntry(engine.save(), engine.view(), [], [0, 1], null, false, [], 5);
+		expect(entry?.id).toBeTruthy();
+		const again = archiveEntry(engine.save(), engine.view(), [], [0, 1], null, false, [], 6);
+		expect(again?.id).toBe(entry?.id);
+		const others = Array.from({ length: 12 }, (_, i) => ({ ...entry!, id: `g${i}`, at: -i }));
+		const kept = newest([entry!, again!, ...others]);
+		expect(kept).toHaveLength(10);
+		expect(kept.filter((g) => g.id === entry!.id)).toEqual([again]);
+		expect(kept[0]).toBe(again);
+		const old = JSON.parse(engine.save());
+		delete old.record;
+		expect(archiveEntry(JSON.stringify(old), engine.view(), [], [0], null, false)).toBeNull();
 	});
 });

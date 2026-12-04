@@ -5,9 +5,11 @@
 	import { fade, fly as slide } from 'svelte/transition';
 	import { sfx } from '../audio/sfx';
 	import type { PlayerId } from '../engine/types';
-	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, tableLayout, tablePadding } from '../game/logic';
+	import { avatarColor, DEAL, dealGap, faceUpCount, focusPlayer, hiddenCount, shrinkLayout, tableLayout, tablePadding } from '../game/logic';
 	import PlayerIcon from './PlayerIcon.svelte';
-	import { game, type Motion } from '../game/store.svelte';
+	import { game, type Motion, type TableSource } from '../game/store.svelte';
+	import type { ReplayPlayer } from '../game/replay.svelte';
+	import ReplayBar from './ReplayBar.svelte';
 	import Card from './Card.svelte';
 	import Grid from './Grid.svelte';
 	import RulesSheet from './RulesSheet.svelte';
@@ -20,13 +22,21 @@
 	import TalkLayer from './TalkLayer.svelte';
 	import Toggle from './Toggle.svelte';
 
+	/** Set to show a finished game instead of the live one: same table, nothing tappable. */
+	let { replay = null }: { replay?: ReplayPlayer | null } = $props();
+	// The source never changes while the table is mounted: the replay screen mounts its own table.
+	// svelte-ignore state_referenced_locally
+	const src: TableSource = replay ?? game;
+	// Read once the results show; a save from before move logs can't be replayed.
+	const replayable = $derived(!replay && game.overlay === 'match' && game.finishedGame() !== null);
+
 	let panel = $state<'none' | 'scores' | 'talk' | 'menu' | 'rules' | 'end' | 'leave' | 'peek'>('none');
 	let peekId = $state<PlayerId | null>(null);
 
-	const view = $derived(game.view!);
+	const view = $derived(src.view!);
 	const phase = $derived(view.phase);
 	const n = $derived(view.players.length);
-	const focus = $derived(game.focus);
+	const focus = $derived(src.focus);
 	/** Whose move it is (or whose opening flips are due). */
 	const actor = $derived(focus !== null ? view.players[focus] : null);
 	let vw = $state(typeof window !== 'undefined' ? innerWidth : 400);
@@ -37,25 +47,31 @@
 	let insets = $state(0);
 	/** Height the draw area overflowed by at this screen size; it only grows, so cards never cover the prompt. */
 	let squeeze = $state(0);
+	/** Height a replay's seek bar takes from the bottom of the table. */
+	let reserve = $state(0);
 	/** Online on a wide screen, Table talk sits in a column at the side instead of a sheet. */
 	const DOCK = 320;
-	let dockOpen = $state(true);
-	const canDock = $derived(game.online !== null && vw >= 1180);
-	const docked = $derived(canDock && dockOpen);
+	// A replay docks exactly when its game did, so the same grids fit.
+	const canDock = $derived((replay ? replay.entry.online : game.online !== null) && vw >= 1180);
+	const docked = $derived(canDock && game.dockOpen);
 	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
-	const layout = $derived(tableLayout(docked ? vw - DOCK : vw, vh - insets - squeeze, n));
+	const layout = $derived.by(() => {
+		const w = docked ? vw - DOCK : vw;
+		return shrinkLayout(tableLayout(w, vh - insets - squeeze, n), w, vh - insets - squeeze, reserve);
+	});
 
 	$effect(() => {
 		void [vw, vh, n];
 		if (!tableEl) return;
 		const css = getComputedStyle(tableEl);
-		insets = Math.max(0, parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) - tablePadding(vw));
+		reserve = replay ? parseFloat(css.getPropertyValue('--replay-bar')) || 0 : 0;
+		insets = Math.max(0, parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) - tablePadding(vw) - reserve);
 		squeeze = 0;
 	});
 
 	$effect(() => {
 		// Primitives only: once cards stop shrinking (at their minimum), nothing re-runs this.
-		void [layout.cw, layout.all, phase.phase, game.mode, game.focus, game.busy, game.toast?.id];
+		void [layout.cw, layout.all, phase.phase, src.mode, src.focus, src.busy, src.toast?.id];
 		if (!centerEl) return;
 		const el = centerEl;
 		// Measure after card animations settle, so a flip's overshoot isn't taken for overflow.
@@ -68,11 +84,10 @@
 	let lastPerson: PlayerId | null = null;
 	const home = $derived.by(() => {
 		// The big grid moves between the people holding this device, never to a bot or a remote player.
-		const here = (id: PlayerId | null): id is PlayerId =>
-			id !== null && (online ? online.mine.includes(id) : !game.isBot(id));
+		const here = (id: PlayerId | null): id is PlayerId => id !== null && src.isHere(id);
 		if (here(focus)) lastPerson = focus;
 		if (here(lastPerson)) return lastPerson;
-		return (online ? online.me : view.players.find((p) => p.bot === null)?.id) ?? focus;
+		return src.homeSeat ?? focus;
 	});
 	// With every grid on screen the big one stays with this device's person; otherwise it follows the turn.
 	const mainId = $derived(layout.all ? home : focus);
@@ -82,11 +97,11 @@
 	/** The one seat marked as moving: the turn's player, or whoever's opening flips are on screen. */
 	const ringId = $derived(current ?? focus);
 	/** A bot is playing the grid on screen; nothing is tappable for it. */
-	const botTurn = $derived(game.isBot(focus) && !game.busy);
-	const online = $derived(game.online);
+	const botTurn = $derived(src.isBot(focus) && !src.busy);
+	const online = $derived(src.online);
 	/** This device's person can act on the grid on screen. */
-	const myMove = $derived(game.canAct);
-	const held = $derived(phase.phase === 'turn' && !game.busy ? phase.held : null);
+	const myMove = $derived(src.canAct);
+	const held = $derived(phase.phase === 'turn' && !src.busy ? phase.held : null);
 	const awaitingDraw = $derived(phase.phase === 'turn' && !held && myMove);
 	/** Everyone but the big grid, in seat order after it. */
 	const others = $derived(
@@ -108,6 +123,7 @@
 	});
 
 	const prompt = $derived.by(() => {
+		if (replay) return replay.caption;
 		if (!actor || game.dealing) return '';
 		if (online?.status === 'away') return `Waiting for ${online.hostName}…`;
 		if (botTurn) return `${actor.name} is thinking…`;
@@ -126,7 +142,7 @@
 		const say = (text: string) => (shared ? `${actor.name}: ${text[0].toLowerCase()}${text.slice(1)}` : text);
 		if (phase.phase === 'flip_to_start') return say(flipsLeft === 1 ? 'Flip one more' : 'Flip two cards');
 		if (awaitingDraw) return say(view.discard_top !== null ? `Draw or take the ${view.discard_top}` : 'Draw a card');
-		if (held) return game.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;
+		if (held) return src.mode === 'flip' ? 'Flip a face-down card' : `Swap the ${held.value} into your grid`;
 		return '';
 	});
 
@@ -135,7 +151,7 @@
 		const cell = me.grid[row][col];
 		if (phase.phase === 'flip_to_start') return cell.kind === 'hidden' && flipsLeft > 0;
 		if (!held) return false;
-		if (game.mode === 'flip') return cell.kind === 'hidden';
+		if (src.mode === 'flip') return cell.kind === 'hidden';
 		return cell.kind !== 'empty';
 	}
 
@@ -233,9 +249,9 @@
 	}
 
 	onMount(() => {
-		game.onMotion = (m) => void launch(m);
+		src.onMotion = (m) => void launch(m);
 		return () => {
-			game.onMotion = null;
+			src.onMotion = null;
 			// Deal and riffle cards live on <body>; don't leave any behind on another screen.
 			for (const el of document.querySelectorAll('.deal-ghost')) el.remove();
 		};
@@ -246,8 +262,8 @@
 
 	let dealt = 0;
 	$effect(() => {
-		const token = game.deal;
-		if (!game.dealing || token === dealt) return;
+		const token = src.deal;
+		if (!src.dealing || token === dealt) return;
 		dealt = token;
 		void tick().then(playDeal);
 	});
@@ -260,7 +276,7 @@
 		if (!shown(deck) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		const from = deck.getBoundingClientRect();
 		// Delays count from when the deal began, so cards land when the store expects.
-		const late = performance.now() - game.dealAt;
+		const late = performance.now() - src.dealAt;
 		const cx = from.left + from.width / 2;
 		const cy = from.top + from.height / 2;
 		// A table that mounts late joins the riffle partway rather than skipping it.
@@ -401,7 +417,7 @@
 	}
 
 	function openTalk() {
-		if (canDock) dockOpen = !dockOpen;
+		if (canDock) game.dockOpen = !game.dockOpen;
 		else panel = panel === 'talk' ? 'none' : 'talk';
 	}
 
@@ -411,11 +427,13 @@
 	});
 
 	const talk = $derived(online?.talk ?? null);
+	/** The game on the table was played online, so its feed has table talk. */
+	const talkOnline = $derived(replay ? replay.entry.online : online !== null);
 	const showPicker = $derived(online?.status === 'playing' && !!talk?.reactions && online.mine.length > 0);
 </script>
 
-<p class="visually-hidden" role="status" aria-live="polite">{game.toast?.text ?? ''}</p>
-<p class="visually-hidden" role="status" aria-live="polite">{game.said}</p>
+<p class="visually-hidden" role="status" aria-live="polite">{src.toast?.text ?? ''}</p>
+<p class="visually-hidden" role="status" aria-live="polite">{src.said}</p>
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
@@ -423,15 +441,18 @@
 	bind:this={tableEl}
 	class="table"
 	class:all={layout.all}
+	class:replaying={replay !== null}
 	class:docked
 	style="--opp-n: {Math.max(1, others.length)}; --cw: {layout.cw}px; --ow: {layout.ow}px; --dock: {DOCK}px"
-	inert={panel !== 'none' || game.overlay !== 'none'}
+	inert={panel !== 'none' || (!replay && game.overlay !== 'none')}
 >
 	<header>
 		<div class="brand">
 			<div class="mark logo" aria-hidden="true"></div>
 			<span class="round">Round {view.round}</span>
-			{#if view.finisher !== null}
+			{#if replay}
+				<span class="replay-tag">Replay</span>
+			{:else if view.finisher !== null}
 				<span class="last">Last round</span>
 			{/if}
 		</div>
@@ -447,11 +468,11 @@
 			<button
 				type="button"
 				class="icon-btn talk-btn"
-				aria-label={online ? `Table talk${game.unread ? `, ${game.unread} unread` : ''}` : 'This round'}
+				aria-label={talkOnline ? `Table talk${!replay && game.unread ? `, ${game.unread} unread` : ''}` : 'This round'}
 				aria-pressed={canDock ? docked : panel === 'talk'}
 				onclick={openTalk}
 			>
-				{#if online}
+				{#if talkOnline}
 					<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
 						><path
 							d="M4 4h12a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 14H9l-4 3v-3H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 4Z"
@@ -471,8 +492,15 @@
 						/><circle cx="3.5" cy="10" r="1.2" fill="currentColor" /><circle cx="3.5" cy="15" r="1.2" fill="currentColor" /></svg
 					>
 				{/if}
-				{#if game.unread && !docked}<span class="badge" aria-hidden="true">{Math.min(game.unread, 99)}</span>{/if}
+				{#if !replay && game.unread && !docked}<span class="badge" aria-hidden="true">{Math.min(game.unread, 99)}</span>{/if}
 			</button>
+			{#if replay}
+			<button type="button" class="icon-btn" aria-label="Close replay" onclick={() => game.closeReplay()}>
+				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+					><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
+				>
+			</button>
+			{:else}
 			<button
 				type="button"
 				class="icon-btn"
@@ -489,6 +517,7 @@
 					><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg
 				>
 			</button>
+			{/if}
 		</div>
 	</header>
 
@@ -502,7 +531,8 @@
 				<span class="seat-name">{p.name}</span>
 				{#if p.bot}<span class="bot-tag">bot</span>
 				{:else if online && online.mine.length === 1 && online.me === p.id}<span class="bot-tag you">you</span>
-				{:else if online && !online.connected[p.id]}<span class="bot-tag away">away</span>{/if}
+				{:else if online && !online.connected[p.id]}<span class="bot-tag away">away</span>
+				{:else if online?.seats.find((s) => s.name === p.name)?.watching}<span class="bot-tag away">replay</span>{/if}
 				<span class="seat-total" class:active={p.id === current}>{p.total}</span>
 			</button>
 		{/each}
@@ -517,7 +547,7 @@
 					<span class="opp-name">{p.name}{#if p.bot}<span class="bot-tag inline">bot</span>{/if}</span>
 					<span class="opp-score" aria-label="showing {p.visible_score}"><span class="word">showing</span><strong>{p.visible_score}</strong></span>
 				</div>
-				<Grid player={p} width="var(--ow)" gap="4px" clearing={game.clearing} hide={hiddenFor(p.id)} />
+				<Grid player={p} width="var(--ow)" gap="4px" clearing={src.clearing} hide={hiddenFor(p.id)} />
 				{#if hiddenCount(p.grid) <= 2 && hiddenCount(p.grid) > 0 && phase.phase === 'turn'}
 					<span class="warn">{hiddenCount(p.grid)} hidden left</span>
 				{/if}
@@ -526,9 +556,9 @@
 	</section>
 
 	<section class="center" bind:this={centerEl} aria-label="Draw area">
-		{#if game.toast}
-			{#key game.toast.id}
-				<div class="toast {game.toast.tone}" data-motion="still" aria-hidden="true">{game.toast.text}</div>
+		{#if src.toast}
+			{#key src.toast.id}
+				<div class="toast {src.toast.tone}" data-motion="still" aria-hidden="true">{src.toast.text}</div>
 			{/key}
 		{/if}
 
@@ -557,7 +587,7 @@
 								label={awaitingDraw
 									? `Take the ${view.discard_top} from the discard pile`
 									: `Discard pile, ${view.discard_top} on top`}
-								onclick={() => game.tapDiscard()}
+								onclick={replay ? undefined : () => game.tapDiscard()}
 							/>
 						</div>
 					{/key}
@@ -627,10 +657,10 @@
 						player={me}
 						width="var(--cw)"
 						gap="var(--g)"
-						clearing={game.clearing}
+						clearing={src.clearing}
 						hide={hiddenFor(me.id)}
 						{isTarget}
-						oncell={(r, c) => game.tapCell(me.id, r, c)}
+						oncell={replay ? undefined : (r, c) => game.tapCell(me.id, r, c)}
 					/>
 					<div class="me-foot">
 						<span class="avatar xs" data-avatar={me.id} style="background: {avatarColor(me.id)}"><PlayerIcon bot={me.bot !== null} /></span>
@@ -650,18 +680,18 @@
 	<aside class="dock" aria-label="Table talk">
 		<div class="dock-head">
 			<h2>Table talk</h2>
-			<button type="button" class="icon-btn" aria-label="Hide table talk" onclick={() => (dockOpen = false)}>
+			<button type="button" class="icon-btn" aria-label="Hide table talk" onclick={() => (game.dockOpen = false)}>
 				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 					><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
 				>
 			</button>
 		</div>
-		<TableTalk />
+		<TableTalk {replay} />
 	</aside>
 {/if}
 
-{#if game.overlay === 'none'}
-	<TalkLayer bursts={game.bursts} bubbles={game.bubbles} name={(seat) => game.name(seat)} />
+{#if replay || game.overlay === 'none'}
+	<TalkLayer bursts={src.bursts} bubbles={src.bubbles} name={(seat) => src.name(seat)} />
 {/if}
 
 {#each flights as f (f.id)}
@@ -680,8 +710,8 @@
 		<Scores {view} history={game.history} />
 	</Sheet>
 {:else if panel === 'talk'}
-	<Sheet title={online ? 'Table talk' : 'This round'} onclose={close}>
-		<div class="talk-sheet"><TableTalk /></div>
+	<Sheet title={talkOnline ? 'Table talk' : 'This round'} onclose={close}>
+		<div class="talk-sheet"><TableTalk {replay} /></div>
 	</Sheet>
 {:else if panel === 'menu'}
 	<Sheet title="Menu" onclose={close}>
@@ -775,20 +805,22 @@
 	{@const p = view.players[peekId]}
 	<Sheet title="{p.name} · showing {p.visible_score}" onclose={close}>
 		<div class="peek">
-			<Grid player={p} width="min(64px, calc((100vw - 80px) / 4))" gap="6px" clearing={game.clearing} />
+			<Grid player={p} width="min(64px, calc((100vw - 80px) / 4))" gap="6px" clearing={src.clearing} />
 			<p>Total {p.total} · {hiddenCount(p.grid)} face down</p>
 		</div>
 	</Sheet>
 {/if}
 
-{#if game.banner}
+{#if src.banner}
 	<div class="banner" role="status" aria-live="assertive" in:slide={{ x: -60, duration: 260 }} out:fade={{ duration: 300 }}>
-		<strong>{game.banner.title}</strong>
-		<span>{game.banner.sub}</span>
+		<strong>{src.banner.title}</strong>
+		<span>{src.banner.sub}</span>
 	</div>
 {/if}
 
-{#if game.overlay === 'round' && view.last_round}
+{#if replay}
+	<ReplayBar player={replay} dock={docked ? DOCK : 0} />
+{:else if game.overlay === 'round' && view.last_round}
 	<RoundOver
 		{view}
 		result={view.last_round}
@@ -802,6 +834,9 @@
 		streaks={Object.fromEntries(Object.values(game.stats.players).map((p) => [p.name, p.streak]))}
 		waitingFor={online && online.role === 'guest' ? online.hostName : null}
 		online={online !== null}
+		history={game.history}
+		watching={online?.seats.flatMap((s) => (s.watching ? [s.name] : [])) ?? []}
+		onreplay={replayable ? () => game.openReplay() : undefined}
 		onagain={() => game.playAgain()}
 		onhome={() => (online ? game.leaveOnline(true) : game.home())}
 	/>
@@ -865,6 +900,23 @@
 		padding: 3px 8px;
 		border-radius: 999px;
 		animation: throb 1.6s ease-in-out infinite;
+	}
+
+	.replay-tag {
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--amber);
+		background: var(--surface);
+		border: 1px solid var(--line-2);
+		padding: 2px 8px;
+		border-radius: 999px;
+	}
+
+	/* Room under the table for the replay's seek bar; tableLayout sizes the cards around it. */
+	.table.replaying {
+		padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--replay-bar));
 	}
 
 	.chips {

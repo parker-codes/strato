@@ -25,6 +25,7 @@ import {
 	type Identity
 } from '../net/identity';
 import {
+	checksum,
 	hostOnlyReason,
 	isMessage,
 	isTalkLine,
@@ -34,11 +35,14 @@ import {
 	uniqueName,
 	type LobbySeat,
 	type Message,
+	type Op,
 	type Reaction,
 	type Talk,
 	type TalkLine
 } from '../net/protocol';
+import { archiveEntry, archiveGame, gameId, listGames, type ArchivedGame } from './archive';
 import { dealDuration, focusPlayer, faceUpCount } from './logic';
+import { ReplayPlayer } from './replay.svelte';
 import {
 	EMPTY_STATS,
 	cleanStats,
@@ -50,7 +54,7 @@ import {
 	recordRound,
 	type StatsData
 } from './stats';
-import { addBurst, BURST_MS, chatRoom, cleanChat, KEEP_LINES, RateLimit, speaker, type Burst } from './talk';
+import { addBurst, BURST_MS, chatRoom, cleanChat, KEEP_ALL, KEEP_LINES, mergeLines, RateLimit, speaker, type Burst } from './talk';
 
 // In development `?profile=b` makes a tab a separate device (its own key and storage), so tabs can play each other.
 const PROFILE =
@@ -62,6 +66,8 @@ const SETTINGS_KEY = 'strato:settings:v1' + PROFILE;
 const STATS_KEY = 'strato:stats:v1' + PROFILE;
 /** A guest's last online game, so they can rejoin after closing the app. */
 const GUEST_KEY = 'strato:guest:v1' + PROFILE;
+/** The current online game's table talk, so a reload doesn't lose it from the replay. */
+const TALK_KEY = 'strato:talk:v1' + PROFILE;
 const CLIENT_KEY = 'strato:client:v1' + PROFILE;
 
 /**
@@ -125,6 +131,34 @@ export type Motion =
 	| { kind: 'draw'; from: 'deck' | 'discard'; value: number }
 	| { kind: 'swap'; player: PlayerId; row: number; col: number; placed: number; discarded: number }
 	| { kind: 'discard'; value: number };
+
+/** What the table reads to draw itself: the live game (the store) or a replay of a finished one. */
+export interface TableSource {
+	readonly view: GameView | null;
+	/** Whose grid is on screen. */
+	readonly focus: PlayerId | null;
+	readonly busy: boolean;
+	readonly dealing: boolean;
+	readonly deal: number;
+	readonly dealAt: number;
+	readonly mode: 'swap' | 'flip';
+	readonly toast: Toast | null;
+	readonly clearing: Clearing[];
+	readonly banner: { title: string; sub: string } | null;
+	readonly canAct: boolean;
+	readonly online: Online | null;
+	onMotion: ((motion: Motion) => void) | null;
+	isBot(player: PlayerId | null | undefined): boolean;
+	/** Someone holding this device plays this seat. */
+	isHere(player: PlayerId): boolean;
+	/** The seat the big grid rests on when every grid is on screen. */
+	readonly homeSeat: PlayerId | null;
+	/** Read aloud by screen readers when someone chats or reacts. */
+	readonly said: string;
+	readonly bursts: Burst[];
+	readonly bubbles: Bubble[];
+	name(player: PlayerId): string;
+}
 
 export interface Settings {
 	muted: boolean;
@@ -242,12 +276,18 @@ export class GameStore {
 	online = $state<Online | null>(null);
 	/** A guest's last online game, offered as "Rejoin" on the home screen. */
 	rejoin = $state<{ code: string; name: string } | null>(null);
+	/** A finished game being watched back, shown over whatever screen is underneath. */
+	replay = $state<ReplayPlayer | null>(null);
+	/** The last few finished games on this device, newest first. */
+	recent = $state<ArchivedGame[]>([]);
 	/** Chat and reactions in this online game, oldest first. */
 	lines = $state<TalkLine[]>([]);
 	/** Reactions floating up from avatars right now. */
 	bursts = $state<Burst[]>([]);
 	/** Chat messages showing next to their senders' avatars right now. */
 	bubbles = $state<Bubble[]>([]);
+	/** Whether the Table talk column is open on wide screens, kept between the game and its replay. */
+	dockOpen = $state(true);
 	/** Chat messages from others since the Table talk feed was last open. */
 	unread = $state(0);
 	/** Read aloud by screen readers when someone chats or reacts. */
@@ -296,6 +336,15 @@ export class GameStore {
 		return player !== null && player !== undefined && !!this.view?.players[player]?.bot;
 	}
 
+	isHere(player: PlayerId): boolean {
+		return this.online ? this.online.mine.includes(player) : !this.isBot(player);
+	}
+
+	get homeSeat(): PlayerId | null {
+		if (this.online) return this.online.me;
+		return this.view?.players.find((p) => p.bot === null)?.id ?? null;
+	}
+
 	/** Whether the person holding this device may act on the grid on screen right now. */
 	get canAct(): boolean {
 		if (this.busy || this.dealing || this.pending || this.focus === null) return false;
@@ -325,6 +374,7 @@ export class GameStore {
 		this.watchInstall();
 		this.hasSave = read<Saved>(SAVE_KEY) !== null;
 		this.rejoin = read<{ code: string; name: string }>(GUEST_KEY);
+		void listGames(PROFILE).then((games) => (this.recent = games));
 		const title = document.title;
 		addEventListener('visibilitychange', () => {
 			if (!document.hidden) document.title = title;
@@ -418,6 +468,7 @@ export class GameStore {
 			this.daily = typeof saved.daily === 'string' ? saved.daily : null;
 			this.log = Array.isArray(saved.log) ? saved.log : [];
 			if (saved.online?.code) {
+				this.lines = this.storedTalk(gameId(saved.game as string));
 				this.reopenHosting(saved.online.code, saved.online.seats ?? [], saved.online.epoch ?? 0, cleanTalk(saved.online.talk));
 			}
 		}
@@ -512,6 +563,61 @@ export class GameStore {
 		return this.view?.players[player]?.name ?? `Player ${player + 1}`;
 	}
 
+	// ---- replays ----
+
+	/** The finished game on the table, ready to archive or replay; null if it kept no move log. */
+	finishedGame(): ArchivedGame | null {
+		const save = (this.online?.role === 'guest' ? this.mirror : this.engine)?.save() ?? null;
+		if (!save || !this.view) return null;
+		const mine = this.online
+			? this.online.mine
+			: this.view.players.flatMap((p) => (p.bot === null ? [p.id] : []));
+		return archiveEntry(save, this.view, this.history, mine, this.daily, this.online !== null, this.lines);
+	}
+
+	/** Watches a finished game back: one from Recent games, or the one just played. */
+	openReplay(entry: ArchivedGame | null = null): boolean {
+		const game = entry ?? this.finishedGame();
+		const player = game ? ReplayPlayer.open(game, { muteReactions: this.settings.muteReactions }) : null;
+		if (!player) {
+			this.showToast("This game can't be replayed", 'plain');
+			return false;
+		}
+		this.replay?.destroy();
+		this.replay = player;
+		this.setWatching(true);
+		return true;
+	}
+
+	closeReplay() {
+		this.replay?.destroy();
+		this.replay = null;
+		this.setWatching(false);
+	}
+
+	private async archive() {
+		const entry = this.finishedGame();
+		if (entry) this.recent = await archiveGame(entry, PROFILE);
+	}
+
+	/** Online, lets the others see who's still watching the replay rather than ready to play. */
+	private setWatching(on: boolean) {
+		const online = this.online;
+		if (!online) return;
+		if (online.role === 'guest') {
+			if (this.hostPeer) this.room?.send({ t: 'watching', on }, this.hostPeer);
+			return;
+		}
+		online.seats = online.seats.map((s) => (s.host ? { ...s, watching: on } : s));
+		this.broadcastSeats();
+	}
+
+	/** Host: seats changed outside a move; tell everyone. */
+	private broadcastSeats() {
+		if (this.online?.status === 'lobby') this.broadcastLobby();
+		else this.sendSeats();
+	}
+
 	// ---- online play: one device hosts and runs the engine; the others send moves and show what it sends ----
 	//
 	// Joining: the host announces itself to each new peer ('host'), signed for that peer alone; the guest
@@ -524,8 +630,18 @@ export class GameStore {
 	private peerKey = new Map<string, string>();
 	/** Host only: the one-time challenge sent to each peer, consumed by its hello. */
 	private challenges = new Map<string, string>();
-	/** Guest only: the newest full game from the host, for taking over if it disappears. */
-	private backup: string | null = null;
+	/** Guest only: its own copy of the game, kept in step with the host's, for taking over if it disappears. */
+	private mirror: Engine | null = null;
+	/** The last step this device applied (guest) or sent (host). */
+	private seq = 0;
+	/** Guest only: asked the host for the whole game and waiting for it. */
+	private resyncing = false;
+	/** The online game the talk belongs to, so a rejoin or reload keeps its earlier chat. */
+	private gameId: string | null = null;
+	/** Guest only: when it last asked for the whole game. */
+	private resyncAt = 0;
+	/** Host only: when each peer was last sent the whole game on request, so asking can't flood the host. */
+	private resynced = new Map<string, number>();
 	/** Guest only: the current host's game seat (-1 in the lobby), for settling two hosts at once. */
 	private hostSeat = -1;
 	/** Guest only: when we started following the current host. */
@@ -585,6 +701,7 @@ export class GameStore {
 			epoch: 0,
 			talk: { ...this.settings.talk }
 		};
+		this.freshLineIds();
 		this.openRoomAs(code);
 		this.screen = 'lobby';
 	}
@@ -605,6 +722,7 @@ export class GameStore {
 			talk
 		};
 		void this.ensureKey();
+		this.freshLineIds();
 		this.openRoomAs(code);
 		this.mapSeats();
 	}
@@ -666,7 +784,7 @@ export class GameStore {
 		this.room?.send({ t: 'hello', pub: this.identity.pub, sig, name }, peer);
 	}
 
-	/** What every update carries so any guest could take over. */
+	/** The whole game, as a joining guest gets it. */
 	private shared() {
 		const online = this.online!;
 		return {
@@ -768,7 +886,9 @@ export class GameStore {
 		this.view = this.engine.view();
 		this.note(`A bot is playing for ${name}`);
 		this.persist();
-		this.sendConnected();
+		this.sendStep({ t: 'bot', player, bot: 'intermediate' });
+		this.mapSeats();
+		this.sendSeats();
 		this.scheduleBot();
 	}
 
@@ -846,11 +966,26 @@ export class GameStore {
 				this.engine.setBot(index, null);
 				this.view = this.engine.view();
 				this.note(`${seat.name} is back`);
+				this.sendStep({ t: 'bot', player: index, bot: null });
 			}
 			this.mapSeats();
 			this.syncGuest(peer);
-			this.sendConnected();
+			this.sendSeats();
 			this.persist();
+			return;
+		}
+		if (m.t === 'resync') {
+			const now = performance.now();
+			if (!this.peerKey.has(peer) || now - (this.resynced.get(peer) ?? -Infinity) < 2000) return;
+			this.resynced.set(peer, now);
+			this.syncGuest(peer);
+			return;
+		}
+		if (m.t === 'watching') {
+			const key = this.peerKey.get(peer);
+			if (!key) return;
+			online.seats = online.seats.map((s) => (s.key === key ? { ...s, watching: m.on } : s));
+			this.broadcastSeats();
 			return;
 		}
 		if (m.t === 'act') {
@@ -881,7 +1016,7 @@ export class GameStore {
 		if (online?.role !== 'host' || online.status !== 'playing' || !this.view) return false;
 		const now = performance.now();
 		let line: TalkLine;
-		const base = { id: this.lineId, seat, round: this.view.round, at: this.log.length };
+		const base = { id: this.lineId, seat, round: this.view.round, at: this.log.length, frame: this.engine?.moveCount() ?? 0 };
 		if ('text' in said) {
 			const text = cleanChat(said.text);
 			if (!online.talk.chat || !text || !this.chatLimit.take(seat, now)) return false;
@@ -911,11 +1046,11 @@ export class GameStore {
 		this.challenges.delete(peer);
 		// A guest who reloaded is already back on a new connection; the old one closing changes nothing.
 		if (!key || [...this.peerKey.values()].includes(key)) return;
-		online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: false } : s));
+		online.seats = online.seats.map((s) => (s.key === key ? { ...s, online: false, watching: false } : s));
 		if (online.status === 'lobby') this.broadcastLobby();
 		else {
 			this.mapSeats();
-			this.sendConnected();
+			this.sendSeats();
 		}
 	}
 
@@ -923,8 +1058,17 @@ export class GameStore {
 		if (this.online) this.room?.send({ t: 'lobby', epoch: this.online.epoch, seats: this.online.seats });
 	}
 
-	private sendConnected() {
-		if (this.online && this.view) this.room?.send({ t: 'update', view: this.view, events: [], ...this.shared() });
+	/** Host: who's sitting where and who's connected changed, but not the game. */
+	private sendSeats() {
+		const online = this.online;
+		if (online) this.room?.send({ t: 'seats', seats: online.seats, connected: online.connected, talk: online.talk });
+	}
+
+	/** Host: every guest applies the same change to its own copy, so no one needs the whole game again. */
+	private sendStep(op: Op) {
+		if (this.online?.role !== 'host' || !this.engine) return;
+		this.seq += 1;
+		this.room?.send({ t: 'step', seq: this.seq, op, check: checksum(this.engine.save()) });
 	}
 
 	private syncGuest(peer: string) {
@@ -934,12 +1078,13 @@ export class GameStore {
 		this.room?.send(
 			{
 				t: 'sync',
+				seq: this.seq,
 				seat,
 				view: this.view,
 				log: this.log,
 				history: this.history,
 				hostName: this.online.hostName,
-				lines: this.lines,
+				lines: this.lines.slice(-KEEP_LINES),
 				...this.shared()
 			},
 			peer
@@ -1023,10 +1168,20 @@ export class GameStore {
 				online.status = 'lobby';
 				this.screen = 'lobby';
 				break;
-			case 'sync':
+			case 'sync': {
 				this.resetTransient();
 				this.setPending(false);
-				this.backup = m.backup;
+				this.mirror?.free();
+				const mirror = Engine.load(m.backup);
+				if (isEngineError(mirror)) {
+					this.mirror = null;
+					this.showToast("This game needs a newer Strato. Reload to update", 'plain');
+					this.leaveOnline(true);
+					return;
+				}
+				this.mirror = mirror;
+				this.seq = m.seq;
+				this.resyncing = false;
 				online.seats = m.seats;
 				online.me = m.seat;
 				online.mine = [m.seat];
@@ -1036,13 +1191,25 @@ export class GameStore {
 				this.view = m.view;
 				this.log = m.log;
 				this.history = m.history;
+				// Correct the host's copy, e.g. a `false` lost while it was away.
+				const mine = m.seats.find((s) => s.name === m.view.players[m.seat]?.name);
+				if (!!mine?.watching !== !!this.replay) this.room?.send({ t: 'watching', on: !!this.replay }, peer);
 				online.talk = m.talk ?? TALK_ON;
-				this.clearTalk();
-				this.lines = (m.lines ?? [])
-					.filter(isTalkLine)
-					.map((l) => (l.text === undefined ? l : { ...l, text: cleanChat(l.text) }))
-					.filter((l) => l.text !== '')
-					.slice(-KEEP_LINES);
+				{
+					// Back in the same game: keep the chat from before, which the host only sends the end of.
+					const id = gameId(m.backup);
+					const had = id !== null && id === this.gameId ? this.lines : this.storedTalk(id);
+					this.clearTalk();
+					this.gameId = id;
+					this.lines = mergeLines(
+						had,
+						(m.lines ?? [])
+							.filter(isTalkLine)
+							.map((l) => (l.text === undefined ? l : { ...l, text: cleanChat(l.text) }))
+							.filter((l) => l.text !== '')
+					);
+					this.saveTalk();
+				}
 				if (m.view.phase.phase === 'flip_to_start' && m.view.players.every((p) => faceUpCount(p.grid) === 0)) {
 					this.beginDeal();
 				}
@@ -1050,26 +1217,23 @@ export class GameStore {
 				{
 					const phase = m.view.phase.phase;
 					this.overlay = phase === 'match_over' ? 'match' : phase === 'round_over' ? 'round' : 'none';
+					// Missed the end while away: keep it for replays now (the same game is only kept once).
+					if (phase === 'match_over') void this.archive();
 				}
 				this.screen = 'game';
 				break;
-			case 'update': {
-				const before = this.view;
-				this.setPending(false);
-				this.backup = m.backup;
+			}
+			case 'step':
+				this.applyStep(m);
+				break;
+			case 'seats':
 				online.seats = m.seats;
 				online.connected = m.connected;
-				online.status = 'playing';
-				this.view = m.view;
-				this.noteTalk(online.talk, m.talk ?? TALK_ON, online.hostName);
-				online.talk = m.talk ?? TALK_ON;
-				if (m.events.length) {
-					this.react(m.events, before);
-					const cleared = m.events.some((e) => e.type === 'column_cleared');
-					this.syncFocus(before?.phase.phase === 'round_over', cleared ? 1600 : 1100);
+				if (m.talk) {
+					this.noteTalk(online.talk, m.talk, online.hostName);
+					online.talk = m.talk;
 				}
 				break;
-			}
 			case 'talk':
 				if (online.status === 'playing') this.addLine(m.line);
 				break;
@@ -1082,6 +1246,47 @@ export class GameStore {
 				this.showToast(`${online.hostName || 'The host'} ended the game`, 'plain');
 				this.leaveOnline(true);
 				break;
+		}
+	}
+
+	private askResync() {
+		this.resyncing = true;
+		this.resyncAt = performance.now();
+		if (this.hostPeer) this.room?.send({ t: 'resync' }, this.hostPeer);
+	}
+
+	/** Guest: applies the host's change to this device's copy; a gap or a mismatch asks for the whole game. */
+	private applyStep(m: { seq: number; op: Op; check: string }) {
+		const mirror = this.mirror;
+		// Before the first sync (joining, or back from away) steps mean nothing yet.
+		if (this.online?.status !== 'playing' || !mirror || m.seq <= this.seq) return;
+		if (this.resyncing) {
+			// The host may have missed the ask (it was busy reconnecting, say): ask again now and then.
+			if (performance.now() - this.resyncAt > 3000) this.askResync();
+			return;
+		}
+		const before = this.view;
+		let events: GameEvent[] = [];
+		let ok = m.seq === this.seq + 1;
+		if (ok && m.op.t === 'act') {
+			const result = mirror.apply(m.op.player, m.op.action);
+			ok = result.ok;
+			if (result.ok) events = result.events;
+		} else if (ok && m.op.t === 'bot') ok = mirror.setBot(m.op.player, m.op.bot).ok;
+		if (!ok || checksum(mirror.save()) !== m.check) {
+			this.askResync();
+			return;
+		}
+		this.seq = m.seq;
+		this.setPending(false);
+		this.view = mirror.view();
+		if (m.op.t === 'bot') {
+			const name = this.view.players[m.op.player]?.name;
+			this.note(m.op.bot ? `A bot is playing for ${name}` : `${name} is back`);
+		} else if (events.length) {
+			this.react(events, before);
+			const cleared = events.some((e) => e.type === 'column_cleared');
+			this.syncFocus(before?.phase.phase === 'round_over', cleared ? 1600 : 1100);
 		}
 	}
 
@@ -1106,11 +1311,11 @@ export class GameStore {
 		if (!online) return;
 		const me = this.myName();
 		if (!me) return;
-		const playing = online.status === 'away' && this.backup;
-		if (playing) {
-			const engine = Engine.load(this.backup!);
-			if (isEngineError(engine)) return;
+		const engine = online.status === 'away' ? this.mirror : null;
+		const playing = engine !== null;
+		if (engine) {
 			this.engine = engine;
+			this.mirror = null;
 			this.setup = {
 				names: online.seats.map((s) => s.name),
 				bots: online.seats.map((s) => s.bot),
@@ -1125,13 +1330,14 @@ export class GameStore {
 			...s,
 			online: s.name === me ? true : s.host || s.local ? false : s.online,
 			host: s.name === me,
+			watching: s.name === me ? !!this.replay : false,
 			// They were on the old host's device; a stand-in bot can play for them from here.
 			local: false
 		}));
 		online.role = 'host';
 		online.epoch += 1;
 		online.hostName = me;
-		this.lineId = Math.max(0, ...this.lines.map((l) => l.id)) + 1;
+		this.freshLineIds();
 		this.hostPeer = null;
 		this.peerKey.clear();
 		this.challenges.clear();
@@ -1215,7 +1421,10 @@ export class GameStore {
 		this.room = null;
 		this.hostPeer = null;
 		this.hostSeat = -1;
-		this.backup = null;
+		this.mirror?.free();
+		this.mirror = null;
+		this.seq = 0;
+		this.resyncing = false;
 		this.peerKey.clear();
 		this.challenges.clear();
 		this.online = null;
@@ -1350,7 +1559,7 @@ export class GameStore {
 		if (online.status === 'playing') this.noteTalk(online.talk, talk, online.hostName);
 		online.talk = talk;
 		this.persist();
-		if (online.status === 'playing') this.sendConnected();
+		if (online.status === 'playing') this.sendSeats();
 	}
 
 	setMuteReactions(muteReactions: boolean) {
@@ -1380,7 +1589,8 @@ export class GameStore {
 		// Cleaned again on arrival: a host that took over may run code that never cleaned it.
 		const line = received.text === undefined ? received : { ...received, text: cleanChat(received.text) };
 		if (line.text === '' || !online || !this.view?.players[line.seat] || this.lines.some((l) => l.id === line.id)) return;
-		this.lines = [...this.lines.slice(-(KEEP_LINES - 1)), line];
+		this.lines = [...this.lines.slice(-(KEEP_ALL - 1)), line];
+		this.saveTalk();
 		const fromHere = online.mine.includes(line.seat);
 		const name = this.name(line.seat);
 		if (line.emoji) {
@@ -1401,6 +1611,22 @@ export class GameStore {
 		this.later(3500, () => (this.bubbles = this.bubbles.filter((b) => b.id !== id)));
 	}
 
+	/** Host: ids past any already used, by this device or an earlier host, even across a reload. */
+	private freshLineIds() {
+		this.lineId = Math.max(this.lineId, Date.now(), ...this.lines.map((l) => l.id + 1));
+	}
+
+	/** This device's earlier talk for game `id`, kept through a reload. */
+	private storedTalk(id: string | null): TalkLine[] {
+		const stored = read<{ game?: unknown; lines?: unknown }>(TALK_KEY);
+		return id !== null && stored?.game === id && Array.isArray(stored.lines) ? stored.lines.filter(isTalkLine) : [];
+	}
+
+	private saveTalk() {
+		this.gameId ??= gameId((this.mirror ?? this.engine)?.save() ?? '');
+		if (this.gameId) write(TALK_KEY, { game: this.gameId, lines: this.lines });
+	}
+
 	private clearTalk() {
 		for (const t of this.talkTimers) clearTimeout(t);
 		this.talkTimers.clear();
@@ -1409,6 +1635,8 @@ export class GameStore {
 		this.bubbles = [];
 		this.unread = 0;
 		this.said = '';
+		// A new game; the next talk saved looks its id up again.
+		this.gameId = null;
 	}
 
 	// ---- plumbing ----
@@ -1440,9 +1668,7 @@ export class GameStore {
 		const fresh = before?.phase.phase === 'round_over';
 		this.syncFocus(fresh, cleared ? 1600 : 1100);
 		this.persist();
-		if (this.online?.role === 'host' && this.view) {
-			this.room?.send({ t: 'update', view: this.view, events: result.events, ...this.shared() });
-		}
+		this.sendStep({ t: 'act', player, action });
 		return true;
 	}
 
@@ -1653,6 +1879,7 @@ export class GameStore {
 			if (me) next = recordDaily(next, this.daily, { score: me.total, won: view.winners.includes(me.id) });
 		}
 		this.saveStats(next);
+		void this.archive();
 	}
 
 	private emit(motion: Motion) {
@@ -1680,7 +1907,7 @@ export class GameStore {
 			daily: this.daily,
 			online:
 				this.online?.role === 'host'
-					? { code: this.online.code, seats: this.online.seats, epoch: this.online.epoch, talk: this.online.talk }
+					? { code: this.online.code, seats: this.online.seats.map((s) => ({ ...s, watching: false })), epoch: this.online.epoch, talk: this.online.talk }
 					: null
 		});
 		this.hasSave = stored && this.view?.phase.phase !== 'match_over';

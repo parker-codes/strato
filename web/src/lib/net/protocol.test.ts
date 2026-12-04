@@ -76,8 +76,11 @@ describe('message validation', () => {
 		expect(isMessage(null)).toBe(false);
 		expect(isMessage('hello')).toBe(false);
 		expect(isMessage({ t: 'boom' })).toBe(false);
+		expect(isMessage({ t: 'watching', on: true })).toBe(true);
+		expect(isMessage({ t: 'watching', on: 'yes' })).toBe(false);
 		expect(isMessage({ t: 'hello', pub: 'nope', sig: 'x', name: 'x' })).toBe(false);
-		expect(isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: {}, events: [] })).toBe(false);
+		expect(isMessage({ t: 'sync', seq: 0, epoch: 0, seats: [], connected: [], backup: '', view: {}, log: [], history: [] })).toBe(false);
+		expect(isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] })).toBe(false);
 		expect(isMessage({ t: 'act', action: 'swap' })).toBe(false);
 	});
 
@@ -87,8 +90,22 @@ describe('message validation', () => {
 		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess', pub, sig: 's', challenge: 'c' })).toBe(true);
 		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess' })).toBe(false);
 		expect(
-			isMessage({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] })
+			isMessage({ t: 'sync', seq: 3, seat: 1, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [{ id: 0 }, { id: 1 }] }, log: [], history: [] })
 		).toBe(true);
+		expect(isMessage({ t: 'seats', seats: [], connected: [] })).toBe(true);
+		expect(isMessage({ t: 'resync' })).toBe(true);
+	});
+
+	it('takes only well-formed steps', () => {
+		const step = (op: unknown, seq: unknown = 4) => isMessage({ t: 'step', seq, op, check: 'abc' });
+		expect(step({ t: 'act', player: 1, action: { type: 'draw_from_deck' } })).toBe(true);
+		expect(step({ t: 'bot', player: 2, bot: 'intermediate' })).toBe(true);
+		expect(step({ t: 'bot', player: 2, bot: null })).toBe(true);
+		expect(step({ t: 'bot', player: 2, bot: 'godlike' })).toBe(false);
+		expect(step({ t: 'act', player: 9, action: { type: 'draw_from_deck' } })).toBe(false);
+		expect(step({ t: 'act', player: 1, action: 'draw' })).toBe(false);
+		expect(step({ t: 'act', player: 1, action: {} }, -1)).toBe(false);
+		expect(step({ t: 'act', player: 1, action: {} }, 1.5)).toBe(false);
 	});
 
 	it('rejects seat lists and player lists a keyed list could choke on', () => {
@@ -97,7 +114,7 @@ describe('message validation', () => {
 		expect(isMessage({ t: 'lobby', epoch: 0, seats: [seat('Jess', 'k1'), seat('Kai', 'k1')] })).toBe(false);
 		expect(isMessage({ t: 'lobby', epoch: 0, seats: [seat('Jess'), seat('Jess')] })).toBe(false);
 		expect(isMessage({ t: 'lobby', epoch: 0, seats: Array.from({ length: 9 }, (_, i) => seat(`P${i}`)) })).toBe(false);
-		const update = (players: unknown[]) => ({ t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players }, events: [] });
+		const update = (players: unknown[]) => ({ t: 'sync', seq: 0, seat: 0, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players }, log: [], history: [] });
 		expect(isMessage(update([{ id: 0 }, { id: 1 }]))).toBe(true);
 		expect(isMessage(update([{ id: 0 }, { id: 0 }]))).toBe(false);
 		expect(isMessage(update([{ id: '0"] *' }]))).toBe(false);
@@ -139,10 +156,20 @@ describe('table talk messages', () => {
 		expect(isMessage({ t: 'talk', line })).toBe(false);
 	});
 
-	it('accepts the host switches on updates, and their absence from older hosts', () => {
-		const update = { t: 'update', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, events: [] };
-		expect(isMessage({ ...update, talk: { chat: true, reactions: false } })).toBe(true);
-		expect(isMessage({ ...update, talk: { chat: 'yes', reactions: false } })).toBe(false);
-		expect(isMessage(update)).toBe(true);
+	it('accepts the host switches on syncs and seat updates, and their absence from older hosts', () => {
+		const sync = { t: 'sync', seq: 0, seat: 0, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [{ id: 0 }] }, log: [], history: [] };
+		expect(isMessage({ ...sync, talk: { chat: true, reactions: false } })).toBe(true);
+		expect(isMessage({ ...sync, talk: { chat: 'yes', reactions: false } })).toBe(false);
+		expect(isMessage(sync)).toBe(true);
+		expect(isMessage({ t: 'seats', seats: [], connected: [], talk: { chat: false, reactions: true } })).toBe(true);
+		expect(isMessage({ ...sync, seat: 1 })).toBe(false);
+	});
+
+	it('takes a chat line stamped with its move, and older ones without', () => {
+		const line = { id: 1, seat: 0, round: 1, at: 2, text: 'hi' };
+		expect(isMessage({ t: 'talk', line })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, frame: 7 } })).toBe(true);
+		expect(isMessage({ t: 'talk', line: { ...line, frame: -1 } })).toBe(false);
+		expect(isMessage({ t: 'talk', line: { ...line, frame: 'x' } })).toBe(false);
 	});
 });

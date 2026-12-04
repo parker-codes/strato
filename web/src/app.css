@@ -32,6 +32,14 @@
 			transparent 76%
 		);
 	color-scheme: dark;
+	/* Height of a replay's seek bar under the table: two rows on phones, one row wide. */
+	--replay-bar: 96px;
+}
+
+@media (min-width: 700px) {
+	:root {
+		--replay-bar: 60px;
+	}
 }
 
 * {

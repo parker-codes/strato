@@ -8,6 +8,7 @@
 	import { dailyStreak, dateKey } from '../game/stats';
 	import RulesSheet from './RulesSheet.svelte';
 	import StatsPanel from './StatsPanel.svelte';
+	import RecentGames from './RecentGames.svelte';
 	import Sheet from './Sheet.svelte';
 	import SeatRow from './SeatRow.svelte';
 	import AddSeat from './AddSeat.svelte';
@@ -54,7 +55,7 @@
 	}
 	let shuffle = $state(game.settings.shuffleSeats);
 	let rules = $state<Rules>({ ...game.settings.rules });
-	let sheet = $state<'none' | 'rules' | 'stats' | 'online'>('none');
+	let sheet = $state<'none' | 'rules' | 'stats' | 'online' | 'recent'>('none');
 	let onlineName = $state(game.settings.myName || game.settings.names.find((n) => n.trim()) || '');
 	let joinCode = $state('');
 
@@ -218,6 +219,9 @@
 			<div class="links">
 				<button type="button" class="btn-ghost" onclick={() => (sheet = 'rules')}>How to play</button>
 				<button type="button" class="btn-ghost" onclick={() => (sheet = 'stats')}>Stats</button>
+				{#if game.recent.length}
+					<button type="button" class="btn-ghost" onclick={() => (sheet = 'recent')}>Replays</button>
+				{/if}
 				{#if game.canInstall}
 					<button type="button" class="btn-ghost install" onclick={() => game.install()}>Install</button>
 				{/if}
@@ -314,6 +318,15 @@
 				<button type="submit" class="btn btn-sky" disabled={!isCode(joinCode)}>Join</button>
 			</form>
 		</div>
+	</Sheet>
+{:else if sheet === 'recent'}
+	<Sheet title="Recent games" onclose={() => (sheet = 'none')}>
+		<RecentGames
+			games={game.recent}
+			onopen={(g) => {
+				if (game.openReplay(g)) sheet = 'none';
+			}}
+		/>
 	</Sheet>
 {:else if sheet === 'stats'}
 	<Sheet title="Stats" onclose={() => (sheet = 'none')}>

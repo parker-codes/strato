@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { fly } from 'svelte/transition';
-	import type { GameView } from '../engine/types';
+	import type { GameView, RoundResult } from '../engine/types';
+	import ScoreChart from './ScoreChart.svelte';
 	import { avatarColor, joinNames, ordinal, standings } from '../game/logic';
 
 	interface Props {
@@ -12,11 +13,28 @@
 		online?: boolean;
 		/** Win streaks by player name, shown under the standings. */
 		streaks?: Record<string, number>;
+		/** Every round's result, for the chart of how the totals grew. */
+		history?: RoundResult[];
+		/** Names of people still watching the replay (online). */
+		watching?: string[];
 		onagain: () => void;
 		onhome: () => void;
+		/** Absent when the game kept no move log. */
+		onreplay?: () => void;
 	}
 
-	let { view, daily = null, waitingFor = null, online = false, streaks = {}, onagain, onhome }: Props = $props();
+	let {
+		view,
+		daily = null,
+		waitingFor = null,
+		online = false,
+		streaks = {},
+		history = [],
+		watching = [],
+		onagain,
+		onhome,
+		onreplay
+	}: Props = $props();
 	let shared = $state(false);
 
 	const me = $derived(view.players.find((p) => p.bot === null) ?? null);
@@ -97,7 +115,7 @@
 				<li class:win={view.winners.includes(row.id)} in:fly|global={{ y: 14, delay: 350 + i * 90, duration: 280 }}>
 					<span class="rank">{i + 1}</span>
 					<span class="dot" style="background: {avatarColor(row.id)}"></span>
-					<span class="nm">{row.name}</span>
+					<span class="nm">{row.name}{#if watching.includes(row.name)}<span class="watching">watching replay</span>{/if}</span>
 					<strong>{row.total}</strong>
 				</li>
 				{#if (streaks[row.name] ?? 0) >= 2}
@@ -105,6 +123,29 @@
 				{/if}
 			{/each}
 		</ol>
+		{#if history.length >= 2 || onreplay}
+		<section class="unfolded" aria-label="How it unfolded">
+			{#if history.length >= 2}
+				<div class="chart">
+					<h2>How it unfolded</h2>
+					<ScoreChart {history} names={view.players.map((p) => p.name)} />
+				</div>
+			{/if}
+			{#if onreplay}<button type="button" class="replay" onclick={onreplay}>
+				<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
+					><path
+						d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/></svg
+				>
+				Watch replay
+			</button>{/if}
+		</section>
+		{/if}
 		<div class="actions">
 			{#if daily && me}
 				<button type="button" class="btn btn-sky" onclick={share}>{shared ? 'Shared!' : 'Share'}</button>
@@ -217,6 +258,60 @@
 		font-size: 12px;
 		font-weight: 700;
 		color: var(--amber);
+	}
+
+	.unfolded {
+		width: 100%;
+		border-radius: 16px;
+		background: var(--surface-2);
+		border: 1px solid var(--line);
+		overflow: hidden;
+	}
+
+	.chart {
+		padding: 12px 12px 4px;
+		text-align: left;
+	}
+
+	.chart h2 {
+		margin: 0 0 6px 4px;
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	.replay {
+		width: 100%;
+		min-height: 48px;
+		border: 0;
+		background: var(--surface);
+		font-weight: 600;
+		font-size: 15px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+	}
+
+	.chart + .replay {
+		border-top: 1px solid var(--line);
+	}
+
+	.replay:hover {
+		background: var(--line);
+	}
+
+	/* Short screens keep the button and drop the chart, so nothing scrolls. */
+	@media (max-height: 720px) {
+		.chart {
+			display: none;
+		}
+	}
+
+	.watching {
+		margin-left: 8px;
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--sky);
 	}
 
 	.waiting {

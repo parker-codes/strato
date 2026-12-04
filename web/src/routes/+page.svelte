@@ -17,12 +17,20 @@
 	<p class="status" role="alert">Strato couldn't load: {failed}</p>
 {:else if !game.ready}
 	<p class="status">Shuffling…</p>
-{:else if game.screen === 'game' && game.view}
-	<Table />
-{:else if game.screen === 'lobby' && game.online}
-	<Lobby />
 {:else}
-	<Home />
+	{#if game.replay}
+		{#key game.replay}
+			<Table replay={game.replay} />
+		{/key}
+	{/if}
+	{#if game.screen === 'game' && game.view}
+		{#if !game.replay}<Table />{/if}
+	{:else if game.screen === 'lobby' && game.online}
+		{#if !game.replay}<Lobby />{/if}
+	{:else}
+		<!-- Kept mounted under a replay, so setup edits and the open page survive it. -->
+		<div class="home" hidden={!!game.replay}><Home /></div>
+	{/if}
 {/if}
 
 <style>

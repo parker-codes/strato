@@ -3,8 +3,16 @@
 import type { PlayerId } from '../engine/types';
 import { MAX_CHAT, type Reaction, type TalkLine } from '../net/protocol';
 
-/** How many recent lines the host keeps and sends to someone rejoining. */
+/** How many recent lines the host sends to someone rejoining. */
 export const KEEP_LINES = 120;
+/** How many lines a device keeps for the whole game, so its replay has the chat. */
+export const KEEP_ALL = 2000;
+
+/** Lines this device already had for a game merged with those just received, oldest first, each once. */
+export function mergeLines(had: TalkLine[], got: TalkLine[]): TalkLine[] {
+	const ids = new Set(got.map((l) => l.id));
+	return [...had.filter((l) => !ids.has(l.id)), ...got].sort((a, b) => a.id - b.id).slice(-KEEP_ALL);
+}
 
 // Direction overrides and isolates can flip the rest of a line around. ZWNJ and LRM/RLM stay: real scripts need them.
 const INVISIBLE = /[\p{Cc}\u200B\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
