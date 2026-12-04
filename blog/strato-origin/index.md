@@ -48,7 +48,7 @@ I got as far as designing the cards. The colour scheme (purple negatives, blue z
 
 ### Shuffling like a person
 
-The part I'm fondest of is the shuffle. Most code shuffles a deck with one line that calls a library. I wanted mine to feel like a real person shuffling a real deck, because a real shuffle isn't perfect, and I liked the idea that the game would have that same texture.
+The part of this initial game engine I'm fondest of is the shuffle. Most code shuffles a deck with one line that calls a library. I wanted mine to feel like a real person shuffling a real deck, because a real shuffle isn't perfect, and I liked the idea that the game would have that same texture.
 
 So I wrote down what my hands actually do:
 
