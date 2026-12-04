@@ -193,6 +193,28 @@ describe('engine through WebAssembly', () => {
 		guest.free();
 	});
 
+	it('keeps a replay of a game ended early, mid-turn', () => {
+		const engine = create(['Ana', 'Ben'], 6);
+		const random = rng(6);
+		for (let i = 0; i < 30; i++) {
+			const legal = engine.legalActions().filter(([, a]) => a.type !== 'end_match');
+			const [player, action] = legal[Math.floor(random() * legal.length)];
+			expect(engine.apply(player, action).ok).toBe(true);
+		}
+		const before = engine.view();
+		expect(engine.apply(0, { type: 'end_match' }).ok).toBe(true);
+		const view = engine.view();
+		expect(view.ended_early).toBe(true);
+		const entry = archiveEntry(engine.save(), view, [], [0], null, false);
+		expect(entry).not.toBeNull();
+		const replay = Replay.load(entry!.save);
+		if (!(replay instanceof Replay)) throw new Error('no replay');
+		expect(replay.length).toBe(31);
+		expect(replay.view(replay.length)).toEqual(view);
+		expect(narrate(replay.step(30)!, before)).toMatch(/ended early/i);
+		replay.free();
+	});
+
 	it('says no replay for an old save and refuses a damaged log', () => {
 		const engine = create(['Ana', 'Ben']);
 		engine.apply(0, { type: 'flip_to_start', row: 0, col: 0 });

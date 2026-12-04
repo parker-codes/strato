@@ -856,6 +856,42 @@ fn a_seeded_match_replays_every_frame_exactly() {
     assert_eq!(rounds, (1..=game.view().round).collect::<Vec<_>>());
 }
 
+#[test]
+fn a_game_ended_early_replays_to_its_end_from_any_point() {
+    let ended_at = |setup: &dyn Fn(&mut Game)| {
+        let mut game = two_players().build().unwrap();
+        setup(&mut game);
+        play(&mut game, A, Action::EndMatch);
+        assert!(game.view().ended_early);
+        // Through a save, as the app stores finished games.
+        let saved: Game = serde_json::from_str(&snapshot(&game)).unwrap();
+        let replay = Replay::new(&saved).unwrap().unwrap();
+        let last = replay.step(replay.len() - 1).unwrap();
+        assert_eq!(last.action, Action::EndMatch);
+        assert_eq!(replay.view_at(replay.len()), game.view());
+    };
+    // Before anyone has flipped.
+    ended_at(&|_| {});
+    // Mid-turn, holding a drawn card.
+    ended_at(&|game| {
+        for p in [A, B] {
+            play(game, p, Action::FlipToStart { row: 0, col: 0 });
+            play(game, p, Action::FlipToStart { row: 1, col: 0 });
+        }
+        let first = game.current_player().unwrap();
+        play(game, first, Action::DrawFromDeck);
+    });
+    // Between rounds.
+    ended_at(&|game| {
+        let b_grid = [[5, 6, 7, 1], [5, 6, 8, 1], [9, 3, 4, 2]];
+        let (done, _) = a_goes_out(
+            two_players().grid(1, b_grid),
+            Action::Swap { row: 0, col: 0 },
+        );
+        *game = done;
+    });
+}
+
 /// An Intermediate bot's move for `player`, with a fresh seed each time so the match is varied.
 fn game_bot(game: &Game, player: PlayerId, seed: &mut u64) -> Action {
     *seed += 1;
