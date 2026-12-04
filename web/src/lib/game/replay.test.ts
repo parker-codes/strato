@@ -48,7 +48,13 @@ describe('chat in replays', () => {
 		expect(entry.lines?.[0].text).toBe('good luck');
 		expect(entry.lines?.some((l) => l.emoji)).toBe(false);
 		expect(isArchivedGame(entry)).toBe(true);
-		expect(isArchivedGame({ ...entry, lines: [{ id: 1 }] })).toBe(false);
+		// A line that no longer validates (say, a reaction since removed) is skipped, never the whole game.
+		const damaged = { ...entry, lines: [...entry.lines!, { id: 500, seat: 0, round: 1, at: 0, frame: 0, emoji: '🦖' }] };
+		expect(isArchivedGame(damaged)).toBe(true);
+		const player = ReplayPlayer.open(damaged as typeof entry)!;
+		player.seek(player.last);
+		expect(player.lines).toHaveLength(entry.lines!.length);
+		player.destroy();
 	});
 
 	it('shows each line from the move it came after, in the feed between the right moves', () => {

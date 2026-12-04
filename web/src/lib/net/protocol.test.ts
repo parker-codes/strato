@@ -90,7 +90,7 @@ describe('message validation', () => {
 		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess', pub, sig: 's', challenge: 'c' })).toBe(true);
 		expect(isMessage({ t: 'host', epoch: 1, seat: 2, name: 'Jess' })).toBe(false);
 		expect(
-			isMessage({ t: 'sync', seq: 3, seat: 1, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, log: [], history: [] })
+			isMessage({ t: 'sync', seq: 3, seat: 1, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [{ id: 0 }, { id: 1 }] }, log: [], history: [] })
 		).toBe(true);
 		expect(isMessage({ t: 'seats', seats: [], connected: [] })).toBe(true);
 		expect(isMessage({ t: 'resync' })).toBe(true);
@@ -157,11 +157,12 @@ describe('table talk messages', () => {
 	});
 
 	it('accepts the host switches on syncs and seat updates, and their absence from older hosts', () => {
-		const sync = { t: 'sync', seq: 0, seat: 0, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [] }, log: [], history: [] };
+		const sync = { t: 'sync', seq: 0, seat: 0, hostName: 'Jess', epoch: 0, seats: [], connected: [], backup: '', view: { players: [{ id: 0 }] }, log: [], history: [] };
 		expect(isMessage({ ...sync, talk: { chat: true, reactions: false } })).toBe(true);
 		expect(isMessage({ ...sync, talk: { chat: 'yes', reactions: false } })).toBe(false);
 		expect(isMessage(sync)).toBe(true);
 		expect(isMessage({ t: 'seats', seats: [], connected: [], talk: { chat: false, reactions: true } })).toBe(true);
+		expect(isMessage({ ...sync, seat: 1 })).toBe(false);
 	});
 
 	it('takes a chat line stamped with its move, and older ones without', () => {

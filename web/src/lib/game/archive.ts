@@ -1,7 +1,7 @@
 // The last few finished games, kept on this device so they can be replayed later.
 
 import type { Difficulty, GameView, PlayerId, RoundResult } from '../engine/types';
-import { checksum, isTalkLine, type TalkLine } from '../net/protocol';
+import { checksum, type TalkLine } from '../net/protocol';
 
 /** How many finished games to keep, daily deals included. */
 export const KEEP = 10;
@@ -94,7 +94,8 @@ export function isArchivedGame(g: unknown): g is ArchivedGame {
 		Array.isArray(x.winners) &&
 		Array.isArray(x.mine) &&
 		Array.isArray(x.history) &&
-		(x.lines === undefined || (Array.isArray(x.lines) && x.lines.every(isTalkLine)))
+		// Bad lines are skipped when played, never a reason to drop the game.
+		(x.lines === undefined || Array.isArray(x.lines))
 	);
 }
 

@@ -51,10 +51,9 @@
 	let reserve = $state(0);
 	/** Online on a wide screen, Table talk sits in a column at the side instead of a sheet. */
 	const DOCK = 320;
-	let dockOpen = $state(true);
 	// A replay docks exactly when its game did, so the same grids fit.
 	const canDock = $derived((replay ? replay.entry.online : game.online !== null) && vw >= 1180);
-	const docked = $derived(canDock && dockOpen);
+	const docked = $derived(canDock && game.dockOpen);
 	/** Whether every grid fits on this screen with this many players, and how big the cards are. */
 	const layout = $derived.by(() => {
 		const w = docked ? vw - DOCK : vw;
@@ -418,7 +417,7 @@
 	}
 
 	function openTalk() {
-		if (canDock) dockOpen = !dockOpen;
+		if (canDock) game.dockOpen = !game.dockOpen;
 		else panel = panel === 'talk' ? 'none' : 'talk';
 	}
 
@@ -681,7 +680,7 @@
 	<aside class="dock" aria-label="Table talk">
 		<div class="dock-head">
 			<h2>Table talk</h2>
-			<button type="button" class="icon-btn" aria-label="Hide table talk" onclick={() => (dockOpen = false)}>
+			<button type="button" class="icon-btn" aria-label="Hide table talk" onclick={() => (game.dockOpen = false)}>
 				<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
 					><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg
 				>

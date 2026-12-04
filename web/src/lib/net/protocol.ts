@@ -266,6 +266,9 @@ export function isMessage(m: unknown): m is Message {
 				typeof x.backup === 'string' &&
 				!!view &&
 				okPlayers(view.players) &&
+				isCount(x.seat) &&
+				x.seat < (view.players as unknown[]).length &&
+				typeof x.hostName === 'string' &&
 				okTalk(x.talk) &&
 				Array.isArray(x.log) &&
 				Array.isArray(x.history) &&

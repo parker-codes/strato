@@ -2,7 +2,7 @@
 
 import { sfx } from '../audio/sfx';
 import { Replay, type GameView, type PlayerId, type ReplayStep } from '../engine';
-import type { TalkLine } from '../net/protocol';
+import { isTalkLine, type TalkLine } from '../net/protocol';
 import type { ArchivedGame } from './archive';
 import { focusPlayer, narrate } from './logic';
 import type { Bubble, Clearing, Motion, TableSource, Toast } from './store.svelte';
@@ -39,7 +39,7 @@ export class ReplayPlayer implements TableSource {
 	clearing = $state<Clearing[]>([]);
 	banner = $state<{ title: string; sub: string } | null>(null);
 	/** Chat and reactions up to this frame, placed for the feed by this replay's own rounds and moves. */
-	lines = $state<TalkLine[]>([]);
+	lines = $state.raw<TalkLine[]>([]);
 	bursts = $state<Burst[]>([]);
 	bubbles = $state<Bubble[]>([]);
 	said = $state('');
@@ -73,7 +73,7 @@ export class ReplayPlayer implements TableSource {
 		this.rounds = replay.rounds;
 		this.last = replay.length;
 		this.placed = (entry.lines ?? [])
-			.flatMap((l) => (l.frame === undefined ? [] : [{ ...l, frame: Math.min(l.frame, this.last) }]))
+			.flatMap((l) => (!isTalkLine(l) || l.frame === undefined ? [] : [{ ...l, frame: Math.min(l.frame, this.last) }]))
 			.sort((a, b) => a.frame - b.frame || a.id - b.id)
 			.map((l) => {
 				const r = this.roundOf(l.frame);
@@ -97,8 +97,7 @@ export class ReplayPlayer implements TableSource {
 	get log(): string[] {
 		const out: string[] = [];
 		for (let i = this.rounds[this.roundOf(this.frame)]; i < this.frame; i++) {
-			const step = this.replay.step(i);
-			this.narrations[i] ??= step ? narrate(step, this.replay.view(i)) : '';
+			this.narrations[i] ??= ((step) => (step ? narrate(step, this.replay.view(i)) : ''))(this.replay.step(i));
 			out.push(this.narrations[i]);
 		}
 		return out;
@@ -152,7 +151,7 @@ export class ReplayPlayer implements TableSource {
 	}
 
 	play() {
-		if (this.frame >= this.last) this.show(0);
+		if (this.frame >= this.last) this.seek(0);
 		this.playing = true;
 		this.schedule(450);
 	}
@@ -287,7 +286,8 @@ export class ReplayPlayer implements TableSource {
 			sfx.chat();
 			const id = nextId++;
 			this.bubbles = [...this.bubbles.filter((b) => b.seat !== line.seat), { id, seat: line.seat, text: line.text ?? '' }];
-			this.later(3500 / this.speed, () => (this.bubbles = this.bubbles.filter((b) => b.id !== id)));
+			// Matches the bubble's own animation, which doesn't speed up.
+			this.later(3500, () => (this.bubbles = this.bubbles.filter((b) => b.id !== id)));
 		}
 	}
 
