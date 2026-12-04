@@ -147,7 +147,7 @@ A few design choices that paid off over and over:
 
 **WebAssembly is the bridge.** [wasm-pack](https://rustwasm.github.io/wasm-pack/) compiles the engine into a 460 KB WebAssembly file (about 120 KB compressed). The wrapper is intentionally boring: every call takes JSON and returns JSON. On the TypeScript side there's a thin typed layer, and one firm rule for the codebase: **the web app never re-implements a game rule.** If the UI wants to know something, it asks the engine.
 
-**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works offline (so you can play it on your next flight!). On Android your phone gives a little buzz when you flip, clear a column or win.
+**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works offline (so you can play it on your next flight!). On phones that support haptics, like Android, you'll feel a little buzz when you flip, clear a column or win.
 
 The other rule I held myself to: **no scrolling, on any screen**. A card table should fit the device you're holding, from a small 360×640 phone through foldables to a laptop. On phones the other players shrink to avatars you can tap to peek at; on wider screens everyone's grid is laid out across the top.
 
@@ -329,7 +329,7 @@ My favourite detail: the replay is drawn by the **same table component** as the 
 It would be easy to read this post as a feature list. That's not how it felt to build. Most of the work was in the small stuff that makes a game feel like one thing instead of a pile of features:
 
 - **The cards move.** Cards fly from the deck to your hand and into your grid. Cleared columns float away. The deal riffles before it starts.
-- **Sound and touch.** A two-note chime (and a double buzz on Android) when it's your turn, and a horn with a full-width LAST ROUND banner when someone goes out.
+- **Sound and touch.** A two-note chime (and a double buzz, on phones that support it) when it's your turn, and a horn with a full-width LAST ROUND banner when someone goes out.
 - **Words matter.** The two choices for a drawn card read *Keep + swap* and *Discard + flip*, with a slanted "or" between them, so each button says the whole move. The prompt always tells you exactly what you can do next: "Draw or take the 6."
 - **Small kindnesses.** It remembers your name. Other players' opening flips play quietly so they don't steal your attention. Nobody, bots included, can move until the deal animation finishes.
 - **Your history.** Stats and win streaks per player, a daily-deal streak, and a Share button for bragging.
