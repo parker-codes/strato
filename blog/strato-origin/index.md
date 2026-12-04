@@ -121,7 +121,7 @@ I knew the engine was still missing some big pieces before anyone could actually
 
 ## Chapter 2 (2026): a table for friends and bots
 
-When I came back to Strato, I came back with a fresh perspective, and I knew which feature I wanted most: **a full table, whoever's around**. Friends on their own phones, one phone passed around the couch, or bots to mix it up.
+When I came back to Strato, I came back with a fresh perspective, and I knew which feature I wanted most: **a full game table, whoever's around**. Friends on their own phones, one phone passed around the couch, or bots to mix it up.
 
 That one goal shaped the rebuild. Bots and people had to be interchangeable seats, the rules had to run the same way on every phone, and I didn't want a game server in the middle.
 
@@ -129,7 +129,7 @@ That one goal shaped the rebuild. Bots and people had to be interchangeable seat
 
 The 2022 plan had the whole app in Rust. This time I split it along a different line: **the rules are Rust, everything you see and touch is [SvelteKit](https://svelte.dev/)**.
 
-![Three boxes: the Rust rules engine (no I/O, whole game is one value, apply works on a copy), the WebAssembly bridge (JSON in and out: new, apply, view, legal_actions, bot_action, save, load), and the SvelteKit table (turns taps into actions and events into animation, never re-implements a rule, installable PWA). Below: no server, saves for free, same game everywhere](images/architecture.png)
+![Three boxes: the Rust rules engine (no I/O, whole game is one value, apply works on a copy), the WebAssembly bridge (JSON in and out: new, apply, view, legal_actions, bot_action, save, load), and the SvelteKit game table (turns taps into actions and events into animation, never re-implements a rule, installable PWA). Below: no server, saves for free, same game everywhere](images/architecture.png)
 
 **The engine is a pure state machine.** It has no idea it's in a browser. It doesn't read the clock, touch the network or draw anything. You give it a move; it gives you back what happened.
 
