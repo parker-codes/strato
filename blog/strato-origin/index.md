@@ -10,9 +10,7 @@ cover: images/cover.png
 
 <!-- TODO(Parker): a line or two about where you first played this game: who taught it to you, game nights, why it stuck. -->
 
-There's a card game I love playing with friends and family. It's a Golf-style game: everyone gets a grid of twelve face-down cards, and over a few rounds you try to end up with the lowest total. Simple to learn, but surprisingly hard to put down.
-
-I wanted to play it with people who weren't sitting at my table. So in 2022 I started building it. Then I stopped. Three and a half years later I picked it back up, and within days it turned into something I'm genuinely proud of: **[Strato](https://strato.parker-codes.dev)**, a free web game you can play against bots, pass around one phone, or play online with friends, with no account and no server.
+There's a card game I love playing with friends and family: simple to learn, but surprisingly hard to put down. I wanted to play it with people who weren't sitting at my table, so in 2022 I started building it. Then I stopped. Three and a half years later I picked it back up, and within days it turned into something I'm genuinely proud of: **[Strato](https://strato.parker-codes.dev)**, a free web game you can play against bots, pass around one phone, or play online with friends, with no account and no server.
 
 This is the story of how it got here, including the part where the thing I was proudest of in 2022 turned out to be exactly what I had to replace.
 
