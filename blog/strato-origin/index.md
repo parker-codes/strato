@@ -34,7 +34,7 @@ That doubling rule bites. In this round Parker went out first with 21, but the M
 
 ## Chapter 1 (2022): the game engine, and a shuffle algorithm that felt human
 
-In 2022 I was itching to build something real in Rust. A card game felt like the perfect fit: lots of rules, lots of state, and a type system that could make illegal moves hard to even express.
+In 2022 I was mostly building frontend and backend web services, and I wanted a side project that broke from the norm. A card game in Rust felt like the perfect fit: lots of rules, lots of state, and a type system that could make illegal moves hard to even express.
 
 The first version had three parts:
 
