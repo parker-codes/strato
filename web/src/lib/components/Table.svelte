@@ -686,64 +686,55 @@
 {:else if panel === 'menu'}
 	<Sheet title="Menu" onclose={close}>
 		<div class="menu">
-			<button
-				type="button"
-				class="btn-ghost"
-				onclick={() => game.saveSettings({ muted: !game.settings.muted })}
-			>
-				Sound: {game.settings.muted ? 'off' : 'on'}
-			</button>
-			{#if hapticsSupported}
-				<button
-					type="button"
-					class="btn-ghost"
-					onclick={() => game.saveSettings({ haptics: !game.settings.haptics })}
-				>
-					Vibration: {game.settings.haptics ? 'on' : 'off'}
-				</button>
-			{/if}
-			<button type="button" class="btn-ghost" onclick={() => (panel = 'rules')}>How to play</button>
-			{#if online && talk}
-				<div class="talk-switches">
-					<h3>Table talk</h3>
-					{#if online.role === 'host'}
-						<Toggle checked={talk.chat} tag="Host" onchange={(chat) => game.setTalk({ chat })}>Chat</Toggle>
-						<Toggle checked={talk.reactions} tag="Host" onchange={(reactions) => game.setTalk({ reactions })}
-							>Emoji reactions</Toggle
-						>
-					{/if}
-					<Toggle
-						checked={game.settings.muteReactions}
-						tag="This device"
-						onchange={(mute) => game.setMuteReactions(mute)}>Mute others’ reactions</Toggle
+			<section class="switches">
+				<h3>This device</h3>
+				<Toggle checked={!game.settings.muted} onchange={(on) => game.saveSettings({ muted: !on })}>Sound</Toggle>
+				{#if hapticsSupported}
+					<Toggle checked={game.settings.haptics} onchange={(haptics) => game.saveSettings({ haptics })}>Vibration</Toggle>
+				{/if}
+				{#if online && talk}
+					<Toggle checked={game.settings.muteReactions} onchange={(mute) => game.setMuteReactions(mute)}
+						>Mute others’ reactions</Toggle
 					>
-				</div>
+				{/if}
+			</section>
+			{#if online?.role === 'host' && talk}
+				<section class="switches">
+					<h3>Table talk</h3>
+					<Toggle checked={talk.chat} onchange={(chat) => game.setTalk({ chat })}>Chat</Toggle>
+					<Toggle checked={talk.reactions} onchange={(reactions) => game.setTalk({ reactions })}>Emoji reactions</Toggle>
+				</section>
 			{/if}
-			{#if online}
-				<button
-					type="button"
-					class="btn-ghost"
-					onclick={() => {
-						if (online.role === 'host') panel = 'leave';
-						else {
+			<div class="menu-actions">
+				<button type="button" class="btn btn-navy wide" onclick={() => (panel = 'rules')}>How to play</button>
+				{#if online}
+					<button
+						type="button"
+						class="btn btn-navy"
+						onclick={() => {
+							if (online.role === 'host') panel = 'leave';
+							else {
+								close();
+								game.leaveOnline(true);
+							}
+						}}>Leave game</button
+					>
+				{:else}
+					<button
+						type="button"
+						class="btn btn-navy"
+						onclick={() => {
 							close();
-							game.leaveOnline(true);
-						}
-					}}>Leave game</button
-				>
-			{:else}
-				<button
-					type="button"
-					class="btn-ghost"
-					onclick={() => {
-						close();
-						game.home();
-					}}>Main menu</button
-				>
-			{/if}
-			{#if !online || online.role === 'host'}
-				<button type="button" class="btn-ghost danger" onclick={() => (panel = 'end')}>End game</button>
-			{/if}
+							game.home();
+						}}>Main menu</button
+					>
+				{/if}
+				{#if !online || online.role === 'host'}
+					<button type="button" class="btn btn-coral" onclick={() => (panel = 'end')}>End game</button>
+				{:else}
+					<span></span>
+				{/if}
+			</div>
 		</div>
 	</Sheet>
 {:else if panel === 'rules'}
@@ -1394,13 +1385,13 @@
 		}
 	}
 
-	.talk-switches {
+	.switches {
 		display: flex;
 		flex-direction: column;
 	}
 
-	.talk-switches h3 {
-		margin: 6px 0 0;
+	.switches h3 {
+		margin: 0;
 		font-size: 12px;
 		font-weight: 600;
 		letter-spacing: 0.06em;
@@ -1474,16 +1465,22 @@
 		min-height: 0;
 	}
 
-	.menu .btn-ghost {
-		width: 100%;
-		justify-content: flex-start;
-		height: 48px;
-		font-size: 15px;
+	.menu-actions {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 12px 10px;
+		margin-top: 6px;
+		/* Room for the buttons' raised edge. */
+		padding-bottom: 5px;
 	}
 
-	.danger {
-		color: var(--coral) !important;
-		border-color: rgba(248, 113, 96, 0.5) !important;
+	.menu-actions .wide {
+		grid-column: 1 / -1;
+	}
+
+	.menu-actions .btn {
+		padding: 0 10px;
+		font-size: 15px;
 	}
 
 	.confirm {
