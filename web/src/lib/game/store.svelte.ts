@@ -64,9 +64,12 @@ const STATS_KEY = 'strato:stats:v1' + PROFILE;
 const GUEST_KEY = 'strato:guest:v1' + PROFILE;
 const CLIENT_KEY = 'strato:client:v1' + PROFILE;
 
-/** True for the first open tab, which speaks with the device's saved identity; it holds the claim until it closes. */
+/**
+ * In development, true only for the first open tab, so another tab plays as a second person.
+ * Real players always use the device's identity: a fresh tab must get back into its seat.
+ */
 function claimDevice(): Promise<boolean> {
-	if (typeof navigator === 'undefined' || !navigator.locks) return Promise.resolve(true);
+	if (!import.meta.env.DEV || typeof navigator === 'undefined' || !navigator.locks) return Promise.resolve(true);
 	return new Promise((resolve) => {
 		navigator.locks
 			.request(CLIENT_KEY, { ifAvailable: true }, (lock) => {
@@ -539,7 +542,6 @@ export class GameStore {
 
 	private async ensureKey() {
 		if (this.identity) return;
-		// Another open tab already speaks as this device; a second identity lets it join as a second player.
 		let storage: Storage | null = null;
 		let stored: string | null = null;
 		try {
@@ -1036,7 +1038,11 @@ export class GameStore {
 				this.history = m.history;
 				online.talk = m.talk ?? TALK_ON;
 				this.clearTalk();
-				this.lines = (m.lines ?? []).filter(isTalkLine).slice(-KEEP_LINES);
+				this.lines = (m.lines ?? [])
+					.filter(isTalkLine)
+					.map((l) => (l.text === undefined ? l : { ...l, text: cleanChat(l.text) }))
+					.filter((l) => l.text !== '')
+					.slice(-KEEP_LINES);
 				if (m.view.phase.phase === 'flip_to_start' && m.view.players.every((p) => faceUpCount(p.grid) === 0)) {
 					this.beginDeal();
 				}
