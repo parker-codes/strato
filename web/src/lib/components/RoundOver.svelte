@@ -7,10 +7,12 @@
 	interface Props {
 		view: GameView;
 		result: RoundResult;
+		/** Online guests wait for this host to deal; null when this device can deal. */
+		waitingFor?: string | null;
 		onnext: () => void;
 	}
 
-	let { view, result, onnext }: Props = $props();
+	let { view, result, waitingFor = null, onnext }: Props = $props();
 
 	const leaders = $derived(roundLeaders(result));
 	const leaderNames = $derived(joinNames(leaders.map((id) => view.players[id].name)));
@@ -88,9 +90,13 @@
 			{/each}
 		</ol>
 
-		<button bind:this={primary} type="button" class="btn {matchOver ? 'btn-amber' : 'btn-sky'} next" onclick={onnext}>
-			{matchOver ? 'Final results' : `Deal round ${result.round + 1}`}
-		</button>
+		{#if waitingFor && !matchOver}
+			<p class="waiting" role="status">Waiting for {waitingFor} to deal round {result.round + 1}</p>
+		{:else}
+			<button bind:this={primary} type="button" class="btn {matchOver ? 'btn-amber' : 'btn-sky'} next" onclick={onnext}>
+				{matchOver ? 'Final results' : `Deal round ${result.round + 1}`}
+			</button>
+		{/if}
 	</div>
 </div>
 
@@ -286,6 +292,12 @@
 	.next {
 		margin-top: 8px;
 		min-width: 220px;
+	}
+
+	.waiting {
+		margin: 8px 0 0;
+		color: var(--soft);
+		font-size: 14px;
 	}
 
 	@keyframes fade {

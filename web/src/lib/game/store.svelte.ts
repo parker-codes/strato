@@ -25,6 +25,7 @@ import {
 	type Identity
 } from '../net/identity';
 import {
+	hostOnlyReason,
 	isMessage,
 	newRoomCode,
 	successionRank,
@@ -790,8 +791,9 @@ export class GameStore {
 				this.room?.send({ t: 'nope', message: "You're not in this game" }, peer);
 				return;
 			}
-			if (m.action.type === 'end_match') {
-				this.room?.send({ t: 'nope', message: `Only ${online.hostName} can end the game` }, peer);
+			const refused = hostOnlyReason(m.action, online.hostName);
+			if (refused) {
+				this.room?.send({ t: 'nope', message: refused }, peer);
 				return;
 			}
 			this.dispatch(seat, m.action, peer);
@@ -1175,6 +1177,7 @@ export class GameStore {
 			this.showResults();
 			return;
 		}
+		if (this.online?.role === 'guest') return;
 		clearTimeout(this.overlayTimer);
 		this.overlay = 'none';
 		this.dispatch(0, { type: 'start_next_round' });
