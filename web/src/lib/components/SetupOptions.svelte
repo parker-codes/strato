@@ -30,7 +30,7 @@
 </button>
 
 {#if open}
-	<Sheet title="Game settings" onclose={() => (open = false)}>
+	<Sheet title="Game settings" placement="center" onclose={() => (open = false)}>
 		<div class="house">
 			<h3>Seats</h3>
 			<Toggle bind:checked={shuffle}>Randomize seats</Toggle>
@@ -58,13 +58,14 @@
 
 <style>
 	.settings {
+		align-self: flex-end;
 		display: flex;
 		align-items: center;
-		justify-content: center;
-		gap: 10px;
-		width: 100%;
-		height: 48px;
-		font-size: 15px;
+		gap: 8px;
+		height: 44px;
+		margin: 6px 0 5px;
+		padding: 0 16px;
+		font-size: 14px;
 	}
 
 	.house {

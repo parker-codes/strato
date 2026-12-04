@@ -8,7 +8,6 @@
 	let { onpick }: Props = $props();
 	let open = $state(false);
 	let root = $state<HTMLDivElement>();
-	let idle: ReturnType<typeof setTimeout> | undefined;
 
 	const LABELS: Record<Reaction, string> = {
 		'😂': 'Laughing',
@@ -18,21 +17,8 @@
 		'😱': 'Shocked'
 	};
 
-	/** The tray stays open for a quick run of taps, then tucks itself away. */
-	function linger() {
-		clearTimeout(idle);
-		idle = setTimeout(() => (open = false), 2500);
-	}
-
 	function toggle() {
 		open = !open;
-		if (open) linger();
-		else clearTimeout(idle);
-	}
-
-	function pick(emoji: Reaction) {
-		onpick(emoji);
-		linger();
 	}
 
 	$effect(() => {
@@ -50,8 +36,6 @@
 			removeEventListener('keydown', esc);
 		};
 	});
-
-	$effect(() => () => clearTimeout(idle));
 </script>
 
 <div class="picker" bind:this={root}>
@@ -63,7 +47,7 @@
 					class="emo"
 					aria-label={LABELS[emoji]}
 					style="--x: {(REACTIONS.length - 1 - i) * 46}px; animation-delay: {30 + (REACTIONS.length - 1 - i) * 22}ms"
-					onclick={() => pick(emoji)}>{emoji}</button
+					onclick={() => onpick(emoji)}>{emoji}</button
 				>
 			{/each}
 		</div>

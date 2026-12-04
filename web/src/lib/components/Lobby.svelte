@@ -152,7 +152,9 @@
 			</div>
 		{/if}
 
-		{#if !host}
+		{#if host}
+			<SetupOptions bind:shuffle bind:rules bind:talk />
+		{:else}
 			<button type="button" class="btn-ghost rules-link" onclick={() => (showRules = true)}>How to play</button>
 		{/if}
 	{/if}
@@ -160,7 +162,6 @@
 	{#snippet footer()}
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if host && online.status !== 'connecting'}
-			<SetupOptions bind:shuffle bind:rules bind:talk />
 			<p class="note">You're hosting. Keep Strato open until the game ends.</p>
 			<button type="submit" class="btn btn-amber start" disabled={online.seats.length < 2}>
 				{online.seats.length < 2 ? 'Waiting for players' : 'Start game'}

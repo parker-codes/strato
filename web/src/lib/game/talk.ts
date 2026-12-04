@@ -20,24 +20,37 @@ function graphemes(text: string): string[] {
 	return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text);
 }
 
-/** A chat message made safe to show: one line, no invisible tricks, at most MAX_CHAT characters. Empty means drop it. */
-export function cleanChat(raw: string): string {
-	const text = raw
+function tidy(raw: string): string {
+	return raw
 		.slice(0, 2000)
 		.normalize('NFC')
 		.replace(/\s+/gu, ' ')
 		.replace(INVISIBLE, '')
 		.replace(STACKED, '$1')
 		.trim();
-	if (text.length <= MAX_CHAT_UNITS && graphemes(text).length <= MAX_CHAT) return text;
-	let out = '';
-	let count = 0;
-	for (const g of graphemes(text)) {
-		if (count === MAX_CHAT || out.length + g.length > MAX_CHAT_UNITS) break;
-		out += g;
-		count += 1;
+}
+
+/** How many of these characters fit in one message. */
+function fitting(chars: string[]): number {
+	let units = 0;
+	for (let i = 0; i < chars.length; i++) {
+		if (i === MAX_CHAT || units + chars[i].length > MAX_CHAT_UNITS) return i;
+		units += chars[i].length;
 	}
-	return out.trimEnd();
+	return chars.length;
+}
+
+/** A chat message made safe to show: one line, no invisible tricks, at most MAX_CHAT characters. Empty means drop it. */
+export function cleanChat(raw: string): string {
+	const chars = graphemes(tidy(raw));
+	return chars.slice(0, fitting(chars)).join('').trimEnd();
+}
+
+/** Characters a message can still take (positive) or has beyond what fits (negative). */
+export function chatRoom(raw: string): number {
+	const chars = graphemes(tidy(raw));
+	const fits = fitting(chars);
+	return fits < chars.length ? fits - chars.length : MAX_CHAT - chars.length;
 }
 
 /**

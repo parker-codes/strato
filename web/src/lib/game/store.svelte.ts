@@ -50,7 +50,7 @@ import {
 	recordRound,
 	type StatsData
 } from './stats';
-import { addBurst, BURST_MS, cleanChat, KEEP_LINES, RateLimit, speaker, type Burst } from './talk';
+import { addBurst, BURST_MS, chatRoom, cleanChat, KEEP_LINES, RateLimit, speaker, type Burst } from './talk';
 
 // In development `?profile=b` makes a tab a separate device (its own key and storage), so tabs can play each other.
 const PROFILE =
@@ -1304,7 +1304,7 @@ export class GameStore {
 	/** Sends a chat message from whoever is holding this device. */
 	say(text: string): boolean {
 		const online = this.online;
-		if (!online || online.status !== 'playing' || !online.talk.chat || !cleanChat(text)) return false;
+		if (!online || online.status !== 'playing' || !online.talk.chat || !cleanChat(text) || chatRoom(text) < 0) return false;
 		return this.talk({ text });
 	}
 

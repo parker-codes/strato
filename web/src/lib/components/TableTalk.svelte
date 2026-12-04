@@ -3,10 +3,8 @@
 	import { tick } from 'svelte';
 	import { avatarColor } from '../game/logic';
 	import { game } from '../game/store.svelte';
-	import { buildFeed } from '../game/talk';
-	import { MAX_CHAT } from '../net/protocol';
-
-	const QUICK = ['😂', '😭', '😁', '😢', '😱', '👀', '🔥', '👏'];
+	import { buildFeed, chatRoom } from '../game/talk';
+	import PlayerIcon from './PlayerIcon.svelte';
 
 	const online = $derived(game.online);
 	const talk = $derived(online?.talk ?? null);
@@ -21,10 +19,12 @@
 	const mine = (seat: number) => online?.mine.includes(seat) ?? false;
 	/** A shared phone shows who said its own messages too. */
 	const sharedDevice = $derived((online?.mine.length ?? 0) > 1);
+	const isBot = (seat: number) => (game.view?.players[seat]?.bot ?? null) !== null;
 
 	let text = $state('');
 	let list = $state<HTMLOListElement>();
-	let input = $state<HTMLInputElement>();
+	const room = $derived(chatRoom(text));
+	const over = $derived(Math.max(0, -room));
 
 	/** Someone scrolled up to read; new lines don't drag them back down. */
 	let pinned = true;
@@ -46,14 +46,9 @@
 
 	function send(e: SubmitEvent) {
 		e.preventDefault();
-		if (!game.say(text)) return;
+		if (over > 0 || !game.say(text)) return;
 		text = '';
 		pinned = true;
-	}
-
-	function add(emoji: string) {
-		text = `${text}${emoji}`;
-		input?.focus();
 	}
 </script>
 
@@ -73,14 +68,26 @@
 			{:else if item.kind === 'move'}
 				<li class="move">{item.text}</li>
 			{:else if item.kind === 'reacts'}
-				<li class="reacts">
-					{#each item.reacts as r (`${r.seat}${r.emoji}`)}
-						<span class="chip"
-							><span class="chip-emoji">{r.emoji}</span>{game.name(r.seat)}{#if r.count > 1}
-								×{r.count}{/if}</span
-						>
-					{/each}
-				</li>
+				{#each item.reacts as r (`${r.seat}${r.emoji}`)}
+					{#if mine(r.seat)}
+						<li class="said me">
+							{#if sharedDevice}<span class="who">{game.name(r.seat)}</span>{/if}
+							<span class="emoji" aria-label="{game.name(r.seat)} reacted {r.emoji}"
+								>{r.emoji}{#if r.count > 1}<small>×{r.count}</small>{/if}</span
+							>
+						</li>
+					{:else}
+						<li class="said them">
+							<span class="avatar" style="background: {avatarColor(r.seat)}" aria-hidden="true"
+								><PlayerIcon bot={isBot(r.seat)} /></span
+							>
+							<span class="body">
+								<span class="who">{game.name(r.seat)}</span>
+								<span class="emoji">{r.emoji}{#if r.count > 1}<small>×{r.count}</small>{/if}</span>
+							</span>
+						</li>
+					{/if}
+				{/each}
 			{:else if mine(item.seat)}
 				<li class="said me">
 					{#if sharedDevice}<span class="who">{game.name(item.seat)}</span>{/if}
@@ -88,7 +95,9 @@
 				</li>
 			{:else}
 				<li class="said them">
-					<span class="dot" style="background: {avatarColor(item.seat)}" aria-hidden="true"></span>
+					<span class="avatar" style="background: {avatarColor(item.seat)}" aria-hidden="true"
+						><PlayerIcon bot={isBot(item.seat)} /></span
+					>
 					<span class="body">
 						<span class="who">{game.name(item.seat)}</span>
 						<span class="text">{item.text}</span>
@@ -102,23 +111,25 @@
 	</ol>
 
 	{#if online && talk?.chat}
-		<div class="quick" role="group" aria-label="Add an emoji">
-			{#each QUICK as q (q)}
-				<button type="button" aria-label="Add {q}" onclick={() => add(q)}>{q}</button>
-			{/each}
-		</div>
+		{#if room <= 20}
+			<p class="limit" class:over={over > 0} aria-live="polite">
+				{over > 0
+					? `Too long by ${over} character${over === 1 ? '' : 's'}`
+					: `${room} character${room === 1 ? '' : 's'} left`}
+			</p>
+		{/if}
 		<form class="compose" onsubmit={send}>
 			<label class="visually-hidden" for="say">Message</label>
 			<input
 				id="say"
-				bind:this={input}
 				bind:value={text}
-				maxlength={MAX_CHAT * 4}
+				maxlength={2000}
+				aria-invalid={over > 0}
 				autocomplete="off"
 				enterkeyhint="send"
 				placeholder="Say something…"
 			/>
-			<button type="submit" class="send" aria-label="Send" disabled={!text.trim()}>
+			<button type="submit" class="send" aria-label="Send" disabled={!text.trim() || over > 0}>
 				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
 					><path
 						d="M3.5 10h12M11 5l5 5-5 5"
@@ -207,26 +218,17 @@
 		padding-left: 2px;
 	}
 
-	.reacts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
+	.emoji {
+		font-size: 28px;
+		line-height: 1.1;
 	}
 
-	.chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 3px 9px 3px 6px;
-		border-radius: 999px;
-		background: var(--surface-2);
-		border: 1px solid var(--line);
-		font-size: 12px;
-		color: var(--soft);
-	}
-
-	.chip-emoji {
-		font-size: 15px;
+	.emoji small {
+		font-family: var(--display);
+		font-weight: 800;
+		font-size: 13px;
+		color: var(--amber);
+		margin-left: 3px;
 	}
 
 	.said {
@@ -242,11 +244,15 @@
 		gap: 8px;
 	}
 
-	.dot {
-		width: 22px;
-		height: 22px;
+	.avatar {
+		width: 26px;
+		height: 26px;
 		border-radius: 50%;
 		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--ink);
 	}
 
 	.body {
@@ -290,25 +296,21 @@
 		padding: 16px 0;
 	}
 
-	.quick {
-		display: flex;
-		gap: 2px;
-		border-top: 1px solid var(--line);
-		padding-top: 6px;
+	.limit {
+		margin: 0 0 -2px;
+		padding: 0 16px;
+		font-size: 12.5px;
+		color: var(--muted);
+		text-align: right;
 	}
 
-	.quick button {
-		flex: 1;
-		height: 40px;
-		padding: 0;
-		border: 0;
-		border-radius: 10px;
-		background: transparent;
-		font-size: 21px;
+	.limit.over {
+		color: var(--coral);
+		font-weight: 600;
 	}
 
-	.quick button:hover {
-		background: var(--line);
+	.compose input[aria-invalid='true'] {
+		border-color: var(--coral);
 	}
 
 	.compose {

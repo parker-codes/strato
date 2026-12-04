@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TalkLine } from '../net/protocol';
-import { addBurst, buildFeed, cleanChat, MAX_CHAT_UNITS, RateLimit, speaker, type Burst } from './talk';
+import { addBurst, buildFeed, chatRoom, cleanChat, MAX_CHAT_UNITS, RateLimit, speaker, type Burst } from './talk';
 
 describe('cleanChat', () => {
 	it('keeps ordinary text and emoji', () => {
@@ -42,6 +42,19 @@ describe('cleanChat', () => {
 		const out = cleanChat(family.repeat(140));
 		expect(out.length).toBeLessThanOrEqual(MAX_CHAT_UNITS);
 		expect(out).toBe(family.repeat(Math.floor(MAX_CHAT_UNITS / family.length)));
+	});
+});
+
+describe('chatRoom', () => {
+	it('says how much room is left, or how far over the limit a message is', () => {
+		expect(chatRoom('hi')).toBe(138);
+		expect(chatRoom('a'.repeat(140))).toBe(0);
+		expect(chatRoom(`  ${'a'.repeat(150)}  `)).toBe(-10);
+	});
+
+	it('counts long emoji sequences against the size cap too', () => {
+		const family = '👨\u200d👩\u200d👧\u200d👦';
+		expect(chatRoom(family.repeat(60))).toBe(Math.floor(MAX_CHAT_UNITS / family.length) - 60);
 	});
 });
 
