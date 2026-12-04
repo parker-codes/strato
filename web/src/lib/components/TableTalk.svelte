@@ -225,7 +225,7 @@
 
 	/* Emoji fonts draw the face high in the line; this centres what you see. */
 	.glyph {
-		translate: 0 0.085em;
+		translate: 0 0.04em;
 	}
 
 	/* Name above, the emoji centred on the avatar beside it. */
