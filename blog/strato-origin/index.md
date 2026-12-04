@@ -18,7 +18,8 @@ This is the story of how it got here, including the part where the thing I was p
 
 If you've never played, here's all you need for the rest of this post:
 
-- Everyone gets **twelve cards face down** in a 3×4 grid and flips two of them.
+- Everyone gets **twelve cards face down** in a 3×4 grid.
+- Each round starts with everyone **flipping two** of their cards, so you know a little about your grid before you play. In the first round, whoever flipped the highest pair goes first; after that, whoever ended the last round does.
 - Cards run from **−2 to 12**. Low is good.
 - On your turn you **draw** from the deck or **take** the top of the discard pile. Then you either **swap** it into your grid, or (if you drew it) throw it away and **flip** one of your hidden cards.
 - Get **three matching cards in a column** and the whole column disappears.
