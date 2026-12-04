@@ -89,14 +89,6 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
 	return `${t}…`;
 }
 
-function scoreColor(v: number): string {
-	if (v < 0) return C.sky;
-	if (v === 0) return C.green;
-	if (v <= 4) return C.text;
-	if (v <= 8) return C.amber;
-	return C.coral;
-}
-
 /** A round step (10, 20, 25, 50…) giving three or four gridlines, as the results chart does. */
 function niceStep(span: number): number {
 	const rough = Math.max(1, span) / 3;
@@ -251,7 +243,8 @@ export async function drawSummary(s: Summary, logoSrc: string, site: string): Pr
 					roundRect(ctx, cx - Math.min(colW, 64) / 2 + 3, ty + 6, Math.min(colW, 64) - 6, rowH - 12, 10);
 					ctx.stroke();
 				}
-				ctx.fillStyle = c.raw !== null ? C.coral : scoreColor(c.scored);
+				// Not card colours: whole-round scores of 20+ are normal, and would all read as bad.
+				ctx.fillStyle = c.raw !== null ? C.coral : c.scored === best ? C.amber : c.scored < 0 ? C.sky : C.text;
 				ctx.fillText(String(c.scored), cx, base);
 				if (c.raw !== null && colW >= 44) {
 					const half = ctx.measureText(String(c.scored)).width / 2;
@@ -339,13 +332,15 @@ export async function drawSummary(s: Summary, logoSrc: string, site: string): Pr
 	return canvas;
 }
 
-export type ShareResult = 'shared' | 'saved' | 'cancelled' | 'failed';
+export type ShareResult = 'shared' | 'saved' | 'cancelled';
 
 /** The summary as a PNG file. Made ahead of the tap: Safari only opens the share sheet straight from one. */
 export async function summaryFile(s: Summary, logoSrc: string, site: string): Promise<File | null> {
 	const canvas = await drawSummary(s, logoSrc, site);
 	const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
-	return blob && new File([blob], `strato-${new Date(s.at).toISOString().slice(0, 10)}.png`, { type: 'image/png' });
+	const at = new Date(s.at);
+	const day = s.daily ?? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+	return blob && new File([blob], `strato-${day}.png`, { type: 'image/png' });
 }
 
 /** Opens the share sheet with the picture where the browser can share files; otherwise downloads it. */
@@ -359,15 +354,12 @@ export async function shareFile(file: File, text: string): Promise<ShareResult> 
 			// Refused (no share target, or the tap's permission ran out): save the picture instead.
 		}
 	}
-	try {
-		const url = URL.createObjectURL(file);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = file.name;
-		a.click();
-		setTimeout(() => URL.revokeObjectURL(url), 10_000);
-		return 'saved';
-	} catch {
-		return 'failed';
-	}
+	const url = URL.createObjectURL(file);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = file.name;
+	a.click();
+	// Long enough for Safari's "Download?" prompt to be answered.
+	setTimeout(() => URL.revokeObjectURL(url), 60_000);
+	return 'saved';
 }

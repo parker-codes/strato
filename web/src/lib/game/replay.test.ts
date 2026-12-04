@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RULES, Engine, isEngineError, loadEngine } from '../engine';
 import type { TalkLine } from '../net/protocol';
 import { archiveEntry, isArchivedGame } from './archive';
@@ -112,6 +112,26 @@ describe('round recaps in replays', () => {
 		player.seek(0);
 		expect(player.recap).toBe(false);
 		player.destroy();
+	});
+
+	it('keeps the results up for the whole hold while playing, even when the speed changes', () => {
+		vi.useFakeTimers();
+		try {
+			const { entry } = chattyGame();
+			const player = ReplayPlayer.open(entry)!;
+			player.seek(player.rounds[1] - 2);
+			player.play();
+			vi.advanceTimersByTime(450);
+			expect(player.recap).toBe(true);
+			player.cycleSpeed();
+			vi.advanceTimersByTime(recapHold(player.speed) - 100);
+			expect(player.recap).toBe(true);
+			vi.advanceTimersByTime(200);
+			expect(player.frame).toBe(player.rounds[1]);
+			player.destroy();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('holds the results on screen for a few seconds, even at top speed', () => {

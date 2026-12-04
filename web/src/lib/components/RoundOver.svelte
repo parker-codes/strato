@@ -120,7 +120,7 @@
 	}
 
 	.overlay.replay {
-		bottom: var(--replay-bar);
+		bottom: calc(max(0px, env(safe-area-inset-bottom)) + var(--replay-bar));
 	}
 
 	.burst {
@@ -190,6 +190,11 @@
 	/* Short phones can't fit eight thumbnails and eight totals; the totals carry the round score. */
 	@media (max-width: 699px) and (max-height: 880px) {
 		.grids.many {
+			display: none;
+		}
+
+		/* A replay gives up the seek bar's height, and its table behind already shows every grid. */
+		.replay .grids {
 			display: none;
 		}
 	}

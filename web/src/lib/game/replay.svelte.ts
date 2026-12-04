@@ -185,7 +185,7 @@ export class ReplayPlayer implements TableSource {
 
 	cycleSpeed() {
 		this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length];
-		if (this.playing) this.schedule(200 / this.speed);
+		if (this.playing) this.schedule(this.recap ? recapHold(this.speed) : 200 / this.speed);
 	}
 
 	destroy() {

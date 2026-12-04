@@ -1203,6 +1203,11 @@
 		min-height: 0;
 	}
 
+	/* Unshrunk, so each child's height is its content's and the squeeze sees real overflow. */
+	.center > :global(*) {
+		flex-shrink: 0;
+	}
+
 	.toast {
 		position: absolute;
 		top: -4px;
@@ -1601,6 +1606,10 @@
 		.center {
 			flex-direction: row;
 			gap: 28px;
+		}
+
+		.center > :global(*) {
+			flex-shrink: 1;
 		}
 
 		.actions {
