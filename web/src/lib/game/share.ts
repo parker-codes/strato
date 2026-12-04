@@ -120,11 +120,10 @@ export async function drawSummary(s: Summary, logoSrc: string, site: string): Pr
 	const n = rows.length;
 	const rounds = s.history.length;
 
-	const standH = 24 + n * 64 + 16;
-	const rowH = 52;
-	const tableH = rounds ? 70 + n * rowH + 20 : 0;
+	const rowH = 60;
+	const tableH = 70 + n * rowH + 20;
 	const chartH = rounds >= 2 ? 360 : 0;
-	const H = PAD + 72 + 40 + 96 + 52 + 36 + standH + (tableH ? 32 + tableH : 0) + (chartH ? 32 + chartH : 0) + 40 + 40 + PAD;
+	const H = PAD + 72 + 40 + 96 + 52 + 36 + tableH + (chartH ? 32 + chartH : 0) + 40 + 40 + PAD;
 
 	const canvas = document.createElement('canvas');
 	canvas.width = W;
@@ -167,102 +166,78 @@ export async function drawSummary(s: Summary, logoSrc: string, site: string): Pr
 	y += 52 + 36;
 	ctx.textAlign = 'left';
 
-	// Final standings.
+	// Standings, with each round's score: rank, name, rounds, total.
 	ctx.fillStyle = C.surface;
-	roundRect(ctx, PAD, y, W - PAD * 2, standH, 28);
+	roundRect(ctx, PAD, y, W - PAD * 2, tableH, 28);
 	ctx.fill();
 	ctx.strokeStyle = C.line;
 	ctx.lineWidth = 2;
 	ctx.stroke();
-	let ry = y + 24;
+	const nameW = 250;
+	const totalW = 110;
+	const left = PAD + 28 + nameW;
+	const colW = rounds ? (W - PAD * 2 - 56 - nameW - totalW) / rounds : 0;
+	const size = Math.max(16, Math.min(30, colW * 0.42));
+	ctx.font = `600 ${Math.min(24, size)}px ${BODY}`;
+	ctx.fillStyle = C.muted;
+	ctx.textAlign = 'center';
+	const every = Math.ceil(26 / colW) || 1;
+	for (let k = 0; k < rounds; k++) {
+		if (k % every === 0 || k === rounds - 1) ctx.fillText(colW >= 56 ? `R${k + 1}` : String(k + 1), left + colW * (k + 0.5), y + 50);
+	}
+	ctx.fillText('Total', W - PAD - 28 - totalW / 2, y + 50);
+	let ty = y + 70;
 	rows.forEach((r, i) => {
-		const mid = ry + 32;
-		ctx.font = `800 34px ${DISPLAY}`;
-		ctx.fillStyle = C.muted;
-		ctx.fillText(String(i + 1), PAD + 32, mid + 12);
+		if (i % 2 === 0) {
+			ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+			ctx.fillRect(PAD + 12, ty, W - PAD * 2 - 24, rowH);
+		}
+		const mid = ty + rowH / 2;
+		const base = mid + size * 0.36;
+		// Tied totals share a rank.
+		const rank = rows.findIndex((o) => o.total === r.total) + 1;
+		ctx.font = `800 30px ${DISPLAY}`;
+		ctx.fillStyle = r.win ? C.amber : C.muted;
+		ctx.fillText(String(rank), PAD + 44, mid + 11);
+		ctx.textAlign = 'left';
 		ctx.fillStyle = AVATAR_COLORS[r.id % AVATAR_COLORS.length];
 		ctx.beginPath();
-		ctx.arc(PAD + 92, mid, 11, 0, Math.PI * 2);
+		ctx.arc(PAD + 82, mid, 9, 0, Math.PI * 2);
 		ctx.fill();
-		ctx.font = `${r.win ? 700 : 600} 36px ${BODY}`;
+		ctx.font = `${r.win ? 700 : 600} 28px ${BODY}`;
 		ctx.fillStyle = r.win ? C.amber : C.text;
-		ctx.fillText(fit(ctx, r.name, W - PAD * 2 - 300), PAD + 124, mid + 13);
-		ctx.textAlign = 'right';
-		ctx.font = `800 40px ${DISPLAY}`;
-		ctx.fillText(String(r.total), W - PAD - 32, mid + 14);
-		ctx.textAlign = 'left';
-		ry += 64;
-	});
-	y += standH;
-
-	// Round by round.
-	if (tableH) {
-		y += 32;
-		ctx.fillStyle = C.surface2;
-		roundRect(ctx, PAD, y, W - PAD * 2, tableH, 28);
-		ctx.fill();
-		ctx.strokeStyle = C.line;
-		ctx.stroke();
-		const nameW = 210;
-		const totalW = 110;
-		const left = PAD + 28 + nameW;
-		const colW = (W - PAD * 2 - 56 - nameW - totalW) / rounds;
-		const size = Math.max(16, Math.min(30, colW * 0.42));
-		ctx.font = `600 ${Math.min(24, size)}px ${BODY}`;
-		ctx.fillStyle = C.muted;
+		ctx.fillText(fit(ctx, r.name, left - (PAD + 102) - 12), PAD + 102, mid + 10);
 		ctx.textAlign = 'center';
-		const every = Math.ceil(26 / colW) || 1;
-		for (let k = 0; k < rounds; k++) {
-			if (k % every === 0 || k === rounds - 1) ctx.fillText(colW >= 56 ? `R${k + 1}` : String(k + 1), left + colW * (k + 0.5), y + 50);
-		}
-		ctx.fillText('Total', W - PAD - 28 - totalW / 2, y + 50);
-		let ty = y + 70;
-		rows.forEach((r, i) => {
-			if (i % 2 === 0) {
-				ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
-				ctx.fillRect(PAD + 12, ty, W - PAD * 2 - 24, rowH);
+		ctx.font = `600 ${size}px ${BODY}`;
+		r.rounds.forEach((c, k) => {
+			const cx = left + colW * (k + 0.5);
+			// The round's lowest score gets a ring.
+			const best = Math.min(...s.history[k].scored);
+			if (c.scored === best) {
+				ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+				ctx.lineWidth = 2;
+				roundRect(ctx, cx - Math.min(colW, 64) / 2 + 3, ty + 8, Math.min(colW, 64) - 6, rowH - 16, 10);
+				ctx.stroke();
 			}
-			const base = ty + rowH / 2 + size * 0.36;
-			ctx.textAlign = 'left';
-			ctx.fillStyle = AVATAR_COLORS[r.id % AVATAR_COLORS.length];
-			ctx.beginPath();
-			ctx.arc(PAD + 36, ty + rowH / 2, 8, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.font = `600 26px ${BODY}`;
-			ctx.fillStyle = C.text;
-			ctx.fillText(fit(ctx, r.name, nameW - 40), PAD + 56, ty + rowH / 2 + 9);
-			ctx.textAlign = 'center';
-			ctx.font = `600 ${size}px ${BODY}`;
-			r.rounds.forEach((c, k) => {
-				const cx = left + colW * (k + 0.5);
-				// The round's lowest score gets a ring.
-				const best = Math.min(...s.history[k].scored);
-				if (c.scored === best) {
-					ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
-					ctx.lineWidth = 2;
-					roundRect(ctx, cx - Math.min(colW, 64) / 2 + 3, ty + 6, Math.min(colW, 64) - 6, rowH - 12, 10);
-					ctx.stroke();
-				}
-				// Not card colours: whole-round scores of 20+ are normal, and would all read as bad.
-				ctx.fillStyle = c.raw !== null ? C.coral : c.scored === best ? C.amber : c.scored < 0 ? C.sky : C.text;
-				ctx.fillText(String(c.scored), cx, base);
-				if (c.raw !== null && colW >= 44) {
-					const half = ctx.measureText(String(c.scored)).width / 2;
-					ctx.font = `700 ${Math.round(size * 0.5)}px ${BODY}`;
-					ctx.textAlign = 'left';
-					ctx.fillText('×2', cx + half + 2, base - size * 0.45);
-					ctx.textAlign = 'center';
-					ctx.font = `600 ${size}px ${BODY}`;
-				}
-			});
-			ctx.font = `800 ${Math.max(26, size)}px ${DISPLAY}`;
-			ctx.fillStyle = r.win ? C.amber : C.text;
-			ctx.fillText(String(r.total), W - PAD - 28 - totalW / 2, ty + rowH / 2 + 10);
-			ty += rowH;
+			// Not card colours: whole-round scores of 20+ are normal, and would all read as bad.
+			ctx.fillStyle = c.raw !== null ? C.coral : c.scored === best ? C.amber : c.scored < 0 ? C.sky : C.text;
+			ctx.fillText(String(c.scored), cx, base);
+			if (c.raw !== null && colW >= 44) {
+				const half = ctx.measureText(String(c.scored)).width / 2;
+				ctx.font = `700 ${Math.round(size * 0.5)}px ${BODY}`;
+				ctx.textAlign = 'left';
+				ctx.fillText('×2', cx + half + 2, base - size * 0.45);
+				ctx.textAlign = 'center';
+				ctx.font = `600 ${size}px ${BODY}`;
+			}
 		});
-		ctx.textAlign = 'left';
-		y += tableH;
-	}
+		ctx.font = `800 32px ${DISPLAY}`;
+		ctx.fillStyle = r.win ? C.amber : C.text;
+		ctx.fillText(String(r.total), W - PAD - 28 - totalW / 2, mid + 11);
+		ty += rowH;
+	});
+	ctx.textAlign = 'left';
+	y += tableH;
 
 	// Totals after each round.
 	if (chartH) {
