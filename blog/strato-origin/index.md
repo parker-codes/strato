@@ -117,7 +117,7 @@ I loved this code. It's the kind of thing you can explain to anyone with a deck 
 
 In spring of 2023 I came back for a burst of work on the rules: turns, scoring, figuring out who goes first, clearing columns. The engine told the outside world what happened through "subscribers", little callbacks that fired on every event, which the server would forward to the other players.
 
-And then it sat. My last test from that era was a full scripted game between two players, and it was commented out, with a note halfway through: `// TODO: figure out who goes first`. When I picked the project back up, I found out the engine also couldn't actually finish a game (the last round refused everyone's turns) and that it would have crowned the *highest* score the winner. So: not quite done.
+I knew the engine was still missing some big pieces before anyone could actually play a game on it. My last test from that era was a full scripted game between two players, and it was commented out, with a note halfway through: `// TODO: figure out who goes first`. Finishing those pieces was the next job, but instead the project got put to the side, and it stayed there for three and a half years.
 
 ## Chapter 2 (2026): the feature that broke my favourite code
 
