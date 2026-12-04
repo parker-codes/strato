@@ -405,6 +405,11 @@
 		else panel = panel === 'talk' ? 'none' : 'talk';
 	}
 
+	// Widening the window with the sheet open would show the feed twice.
+	$effect(() => {
+		if (canDock && panel === 'talk') panel = 'none';
+	});
+
 	const talk = $derived(online?.talk ?? null);
 	const showPicker = $derived(online?.status === 'playing' && !!talk?.reactions && online.mine.length > 0);
 </script>
@@ -655,7 +660,9 @@
 	</aside>
 {/if}
 
-<TalkLayer bursts={game.bursts} bubbles={game.bubbles} name={(seat) => game.name(seat)} />
+{#if game.overlay === 'none'}
+	<TalkLayer bursts={game.bursts} bubbles={game.bubbles} name={(seat) => game.name(seat)} />
+{/if}
 
 {#each flights as f (f.id)}
 	<div

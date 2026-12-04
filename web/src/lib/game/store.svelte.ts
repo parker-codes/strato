@@ -236,12 +236,15 @@ export class GameStore {
 	unread = $state(0);
 	/** Read aloud by screen readers when someone chats or reacts. */
 	said = $state('');
-	/** Set by the table while the Table talk feed is on screen. */
-	feedOpen = false;
+	/** How many Table talk feeds are on screen; unread only counts while there are none. */
+	feedViews = 0;
 	/** Host only: the id for the next chat line. */
 	private lineId = 1;
-	private chatLimit = new RateLimit(5, 1000);
-	private reactLimit = new RateLimit(6, 300);
+	// Senders hold themselves to tighter limits than the host enforces, so network jitter never drops a message silently.
+	private sendChat = new RateLimit(5, 1000);
+	private sendReact = new RateLimit(6, 300);
+	private chatLimit = new RateLimit(8, 800);
+	private reactLimit = new RateLimit(10, 200);
 	/** A guest sent a move and is waiting for the host to apply it. */
 	private pending = $state(false);
 	private room: Room | null = null;
@@ -855,23 +858,24 @@ export class GameStore {
 	}
 
 	/** Host: checks a chat message or reaction from `seat` against the switches and limits, then sends it to everyone. */
-	private hostTalk(seat: PlayerId, said: { text: string } | { emoji: Reaction }) {
+	private hostTalk(seat: PlayerId, said: { text: string } | { emoji: Reaction }): boolean {
 		const online = this.online;
-		if (online?.role !== 'host' || online.status !== 'playing' || !this.view) return;
+		if (online?.role !== 'host' || online.status !== 'playing' || !this.view) return false;
 		const now = performance.now();
 		let line: TalkLine;
 		const base = { id: this.lineId, seat, round: this.view.round, at: this.log.length };
 		if ('text' in said) {
 			const text = cleanChat(said.text);
-			if (!online.talk.chat || !text || !this.chatLimit.take(seat, now)) return;
+			if (!online.talk.chat || !text || !this.chatLimit.take(seat, now)) return false;
 			line = { ...base, text };
 		} else {
-			if (!online.talk.reactions || !this.reactLimit.take(seat, now)) return;
+			if (!online.talk.reactions || !this.reactLimit.take(seat, now)) return false;
 			line = { ...base, emoji: said.emoji };
 		}
 		this.lineId += 1;
 		this.addLine(line);
 		this.room?.send({ t: 'talk', line });
+		return true;
 	}
 
 	private onPeerGone(peer: string) {
@@ -1292,24 +1296,26 @@ export class GameStore {
 	sendReaction(emoji: Reaction) {
 		const online = this.online;
 		if (!online || online.status !== 'playing' || !online.talk.reactions) return;
-		haptics.tap();
-		this.talk({ emoji });
+		if (this.talk({ emoji })) haptics.tap();
 	}
 
+	/** False when the message wasn't sent, so the chat box keeps the text. */
 	private talk(said: { text: string } | { emoji: Reaction }): boolean {
 		const online = this.online!;
-		if (online.role === 'host') {
-			const phase = this.view?.phase;
-			const seat = speaker(online.mine, phase?.phase === 'turn' ? phase.player : this.focus, online.me);
-			if (seat === null) return false;
-			this.hostTalk(seat, said);
-			return true;
-		}
-		if (!this.hostPeer) {
+		const phase = this.view?.phase;
+		const seat = speaker(online.mine, phase?.phase === 'turn' ? phase.player : this.focus, online.me);
+		if (seat === null) return false;
+		if (online.role === 'guest' && !this.hostPeer) {
 			this.showToast(`Waiting for ${online.hostName || 'the host'}`, 'plain');
 			return false;
 		}
-		this.room?.send('text' in said ? { t: 'say', text: said.text } : { t: 'react', emoji: said.emoji }, this.hostPeer);
+		const now = performance.now();
+		if ('text' in said ? !this.sendChat.take(seat, now) : !this.sendReact.take(seat, now)) {
+			if ('text' in said) this.showToast('Slow down a little', 'plain');
+			return false;
+		}
+		if (online.role === 'host') return this.hostTalk(seat, said);
+		this.room?.send('text' in said ? { t: 'say', text: said.text } : { t: 'react', emoji: said.emoji }, this.hostPeer!);
 		return true;
 	}
 
@@ -1354,8 +1360,8 @@ export class GameStore {
 		const fromHere = online.mine.includes(line.seat);
 		const name = this.name(line.seat);
 		if (line.emoji) {
-			this.said = `${name} reacted ${line.emoji}`;
 			if (fromHere || !this.settings.muteReactions) {
+				this.said = `${name} reacted ${line.emoji}`;
 				this.bursts = addBurst(this.bursts, line.seat, line.emoji, nextId++, performance.now());
 				this.later(BURST_MS + 50, () => (this.bursts = this.bursts.filter((b) => performance.now() - b.born < BURST_MS)));
 				if (!fromHere) sfx.pop();
@@ -1364,7 +1370,7 @@ export class GameStore {
 		}
 		this.said = `${name} says: ${line.text}`;
 		if (fromHere) return;
-		if (!this.feedOpen) this.unread += 1;
+		if (this.feedViews === 0) this.unread += 1;
 		sfx.chat();
 		const id = nextId++;
 		this.bubbles = [...this.bubbles.filter((b) => b.seat !== line.seat), { id, seat: line.seat, text: line.text ?? '' }];

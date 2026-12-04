@@ -26,20 +26,29 @@
 	let list = $state<HTMLOListElement>();
 	let input = $state<HTMLInputElement>();
 
+	/** Someone scrolled up to read; new lines don't drag them back down. */
+	let pinned = true;
+
 	$effect(() => {
-		game.feedOpen = true;
+		game.feedViews += 1;
 		game.unread = 0;
-		return () => (game.feedOpen = false);
+		return () => (game.feedViews -= 1);
 	});
 
 	$effect(() => {
 		void items.length;
-		void tick().then(() => list?.scrollTo({ top: list.scrollHeight }));
+		if (pinned) void tick().then(() => list?.scrollTo({ top: list.scrollHeight }));
 	});
+
+	function onscroll() {
+		if (list) pinned = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+	}
 
 	function send(e: SubmitEvent) {
 		e.preventDefault();
-		if (game.say(text)) text = '';
+		if (!game.say(text)) return;
+		text = '';
+		pinned = true;
 	}
 
 	function add(emoji: string) {
@@ -57,7 +66,7 @@
 		</div>
 	{/if}
 
-	<ol class="feed" bind:this={list} aria-label="Table talk">
+	<ol class="feed" bind:this={list} {onscroll} aria-label="Table talk">
 		{#each items as item (item.key)}
 			{#if item.kind === 'round'}
 				<li class="round"><span>Round {item.round}</span></li>

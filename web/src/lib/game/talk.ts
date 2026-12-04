@@ -6,8 +6,10 @@ import { MAX_CHAT, type Reaction, type TalkLine } from '../net/protocol';
 /** How many recent lines the host keeps and sends to someone rejoining. */
 export const KEEP_LINES = 120;
 
-// Direction overrides and isolates can flip the rest of a line around; other format and control characters are invisible.
-const INVISIBLE = /[\p{Cc}​‌‎‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
+// Direction overrides and isolates can flip the rest of a line around. ZWNJ and LRM/RLM stay: real scripts need them.
+const INVISIBLE = /[\p{Cc}\u200B\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+/** Guests reject longer lines, so long emoji sequences can't make the host show what others never see. */
+export const MAX_CHAT_UNITS = 600;
 // More than two stacked accents on one letter is "zalgo" text that spills over the lines around it.
 const STACKED = /(\p{M}{2})\p{M}+/gu;
 
@@ -27,8 +29,15 @@ export function cleanChat(raw: string): string {
 		.replace(INVISIBLE, '')
 		.replace(STACKED, '$1')
 		.trim();
-	const chars = graphemes(text);
-	return chars.length > MAX_CHAT ? chars.slice(0, MAX_CHAT).join('').trimEnd() : text;
+	if (text.length <= MAX_CHAT_UNITS && graphemes(text).length <= MAX_CHAT) return text;
+	let out = '';
+	let count = 0;
+	for (const g of graphemes(text)) {
+		if (count === MAX_CHAT || out.length + g.length > MAX_CHAT_UNITS) break;
+		out += g;
+		count += 1;
+	}
+	return out.trimEnd();
 }
 
 /**

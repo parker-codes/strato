@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TalkLine } from '../net/protocol';
-import { addBurst, buildFeed, cleanChat, RateLimit, speaker, type Burst } from './talk';
+import { addBurst, buildFeed, cleanChat, MAX_CHAT_UNITS, RateLimit, speaker, type Burst } from './talk';
 
 describe('cleanChat', () => {
 	it('keeps ordinary text and emoji', () => {
@@ -29,6 +29,19 @@ describe('cleanChat', () => {
 		expect(Array.from(cleanChat('a'.repeat(300)))).toHaveLength(140);
 		const out = cleanChat('👍🏽'.repeat(200));
 		expect(out).toBe('👍🏽'.repeat(140));
+	});
+
+	it('keeps the joiners and marks real scripts need', () => {
+		const persian = 'می\u200cخواهم';
+		expect(cleanChat(persian)).toBe(persian);
+		expect(cleanChat('a\u200fb\u200ec')).toBe('a\u200fb\u200ec');
+	});
+
+	it('stays short enough for guests to accept, cutting only between emoji', () => {
+		const family = '👨\u200d👩\u200d👧\u200d👦';
+		const out = cleanChat(family.repeat(140));
+		expect(out.length).toBeLessThanOrEqual(MAX_CHAT_UNITS);
+		expect(out).toBe(family.repeat(Math.floor(MAX_CHAT_UNITS / family.length)));
 	});
 });
 
