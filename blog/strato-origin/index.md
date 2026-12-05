@@ -250,7 +250,7 @@ If a guest notices a gap in the numbers, or its checksum doesn't match, it simpl
 Sometimes people's phones lock, apps get closed, or your Wi-Fi signal is lost. An online game such as this has to survive that.
 
 - **A guest leaves:** their seat shows *away*. If the game is waiting on them, the host can tap "Bot takes over". The bot keeps their cards and score, and hands the seat back the moment they rejoin.
-- **The host leaves:** guests wait ten seconds in case it was just a reload. Then the next person in seat order promotes their own copy of the game to the real one and becomes the new host. Nothing is rolled back, because everyone already had the whole game.
+- **The host leaves:** guests wait ten seconds in case it was just a reload. Then the next person in seat order gets their copy of the game promoted to the host engine, and they become the new host. Nothing is rolled back, because everyone already had the whole game.
 - **The old host comes back:** it notices someone newer is in charge, steps down and takes its seat back.
 
 ### Keeping seats honest
