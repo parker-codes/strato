@@ -161,7 +161,7 @@ The levels differ in how carefully they play. Novice makes plenty of mistakes on
 
 ## Chapter 3: the feature that required sacrificing my favorite code 😓
 
-With people and bots sharing a table, the next feature I wanted was **a daily deal**. Like Wordle, but for cards. Everyone in the world gets the exact same cards today, plays one round against the same two bots, and compares scores.
+With people and bots sharing a table, the next feature I wanted was **a daily deal** like Wordle, but for cards. Everyone in the world gets the exact same cards today, plays one round against the same two bots, and compares scores.
 
 There's no server in this picture: Strato is a static website. So every phone or computer has to get **the same shuffled cards** and starting grid **on its own**, with no external communication.
 
