@@ -274,6 +274,21 @@ Once Strato was in friends' hands, the to-do list stopped coming from me.
 
 Players told me the bots weren't hard enough: the Master bot just wasn't a master.
 
+To explain how I made them harder, I need to confess how they work: the bots aren't actually smart. There's no machine learning and no searching ahead through future turns. Every bot follows the same handful of rules of thumb. For each card it could swap or flip, it adds up what its grid is expected to be worth afterward, counting every face-down card as an average card from the deck, and picks the move that lowers that number the most. Only Master tracks which cards have already been played (more on that below), and only Intermediate and Master chase matching columns.
+
+What separates the levels is mostly a dice roll. Before every decision, the bot rolls to see whether it'll ignore its strategy and pick a random legal move instead:
+
+```rust
+// Simplified from strato/src/bot.rs
+let options = legal_moves(view, me);
+if rng.gen_bool(difficulty.blunder_rate()) { // 0.25, 0.07 or 0.0
+    return options.choose(rng); // any legal move, good or bad
+}
+Brain::new(view, me, difficulty).choose(&options)
+```
+
+A random move might be a sensible one, or it might be swapping out a lovely −2 for the 12 it just drew. Novice blunders on a quarter of its decisions, Intermediate on 7%, and Master never does. A turn is usually two decisions (draw or take, then where to put the card), so close to half of Novice's turns have a blunder in them. That's what makes it feel like a beginner rather than a machine: mostly reasonable play, with the occasional move that leaves you wondering what it was thinking.
+
 Before changing anything, I wanted a way to measure "harder". So I **froze a copy of the original bots** and used it as a yardstick: put a bot at a three-seat table against two copies of the old Master, play 3,000 matches, and count points per round. Lower is better.
 
 Then I made the bots smarter:
