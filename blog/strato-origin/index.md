@@ -1,6 +1,6 @@
 ---
 title: "Strato: the card game I shelved for three years, and what brought it back"
-description: "How a Rust card-game engine with a hand-crafted shuffle became a peer-to-peer web game with bots, a daily deal, table talk and replays."
+description: "How a Rust card-game engine with a hand-crafted shuffle became a peer-to-peer web game with bots, a daily deal, table talk, and replays."
 date: 2026-12-04
 tags: [rust, webassembly, sveltekit, webrtc, games]
 cover: images/cover.png
@@ -129,7 +129,7 @@ The 2022 plan had the whole app in Rust. This time I split it along a different 
 
 ![Three boxes: the Rust rules engine (no I/O, whole game is one value, apply works on a copy), the WebAssembly bridge (JSON in and out: new, apply, view, legal_actions, bot_action, save, load), and the SvelteKit game table (turns taps into actions and events into animation, never re-implements a rule, installable PWA). Below: no server, saves for free, same game everywhere](images/architecture.png)
 
-**The engine is a pure state machine.** It has no idea it's in a browser. It doesn't read the clock, touch the network or draw anything. You give it a move; it gives you back what happened.
+**The engine is a pure state machine.** It has no idea it's in a browser. It doesn't read the clock, touch the network, or draw anything. You give it a move; it gives you back what happened.
 
 ```rust
 // Validate on a copy, and only commit if the move was legal.
@@ -145,7 +145,7 @@ A few design choices that paid off over and over:
 
 **WebAssembly is the bridge.** [wasm-pack](https://rustwasm.github.io/wasm-pack/) compiles the engine into a 460 KB WebAssembly file (about 120 KB compressed). The wrapper is intentionally boring: every call takes JSON and returns JSON. On the TypeScript side there's a thin typed layer, and one firm rule for the codebase: **the web app never re-implements a game rule.** If the UI wants to know something, it asks the engine.
 
-**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works offline (so you can play it on your next flight!). On phones that support haptics, like Android, you'll feel a little buzz when you flip, clear a column or win.
+**The app is a static site.** SvelteKit builds it to plain files that GitHub Pages serves. It's also an installable app (a PWA): a service worker caches everything, including the engine, so once you've opened Strato it works offline (so you can play it on your next flight!). On phones that support haptics, like Android, you'll feel a little buzz when you flip, clear a column, or win.
 
 The other rule I held myself to: **no scrolling, on any screen**. A card table should fit the device you're holding, from a small 360×640 phone through foldables to a laptop. On phones the other players shrink to avatars you can tap to peek at; on wider screens everyone's grid is laid out across the top.
 
@@ -153,7 +153,7 @@ The other rule I held myself to: **no scrolling, on any screen**. A card table s
 
 ### Bot players
 
-Strato has three bot difficulties to choose from: **Novice**, **Intermediate** and **Master**. The bots were the first thing I built on top of the new engine. To the engine, a bot is just another seat. It gets the same `view()` a person gets, chooses from the same `legal_actions()`, and its move goes through the same `apply()`. So a bot can sit anywhere: fill out a table when you're playing alone, play alongside friends sharing one phone, or take over an online seat when someone drops out.
+Strato has three bot difficulties to choose from: **Novice**, **Intermediate**, and **Master**. The bots were the first thing I built on top of the new engine. To the engine, a bot is just another seat. It gets the same `view()` a person gets, chooses from the same `legal_actions()`, and its move goes through the same `apply()`. So a bot can sit anywhere: fill out a table when you're playing alone, play alongside friends sharing one phone, or take over an online seat when someone drops out.
 
 The levels differ in how carefully they play. Novice makes plenty of mistakes on purpose, Intermediate makes a few, and Master makes none: it plays the best move it can find, every time. I'll get into how they actually decide on a move, and how I made them tougher, later on.
 
@@ -233,7 +233,7 @@ Two phones on the internet can't just find each other. They need an introduction
 
 From the player's side, it's a four-letter code (no look-alike letters like O and 0), a QR code, or an invite link.
 
-![The same online room on two phones. The host sees the room code JBAP, a QR code, Invite and copy-link buttons, and the seats: Parker (host), Jess (joined online) and Nova (a Master bot). Jess's phone shows Parker's room and waits for Parker to start](images/lobby.png)
+![The same online room on two phones. The host sees the room code JBAP, a QR code, Invite and copy-link buttons, and the seats: Parker (host), Jess (joined online), and Nova (a Master bot). Jess's phone shows Parker's room and waits for Parker to start](images/lobby.png)
 
 ### Who's in charge
 
@@ -251,7 +251,7 @@ Sometimes people's phones lock, apps get closed, or your Wi-Fi signal is lost. A
 
 - **A guest leaves:** their seat shows *away*. If the game is waiting on them, the host can tap "Bot takes over". The bot keeps their cards and score, and hands the seat back the moment they rejoin.
 - **The host leaves:** guests wait ten seconds in case it was just a reload. Then the next person in seat order gets their copy of the game promoted to the host engine, and they become the new host. Nothing is rolled back, because everyone already had the whole game.
-- **The old host comes back:** it notices someone newer is in charge, steps down and takes its seat back.
+- **The old host comes back:** it notices someone newer is in charge, steps down, and takes its seat back.
 
 ### Using cryptography to prove who's who
 
@@ -281,7 +281,7 @@ What separates the levels is mostly a dice roll. Before every decision, the bot 
 ```rust
 // Simplified from strato/src/bot.rs
 let options = legal_moves(view, me);
-if rng.gen_bool(difficulty.blunder_rate()) { // 0.25, 0.07 or 0.0
+if rng.gen_bool(difficulty.blunder_rate()) { // 0.25, 0.07, or 0.0
     return options.choose(rng); // any legal move, good or bad
 }
 Brain::new(view, me, difficulty).choose(&options)
@@ -313,7 +313,7 @@ So I added **table talk**: a chat plus emoji reactions (😂 😭 😁 😢 😱
 
 ![An online game on a laptop with the Table talk feed docked on the right: moves like "Nova drew a 7, swapped out a 10" with Jess's chat ("flip it flip it", "nooo my 12 😭") and reactions slotted in between](images/table-talk.png)
 
-![On a phone: a 😂 reaction rising from Parker's avatar, and the Table talk sheet with chat, reactions and moves in one feed](images/table-talk-phone.png)
+![On a phone: a 😂 reaction rising from Parker's avatar, and the Table talk sheet with chat, reactions, and moves in one feed](images/table-talk-phone.png)
 
 These chat messages travel the same way that moves do: through the host, which knows who's speaking from their signed seat, applies a rate limit, and cleans up the text. The feed slots each message between the moves it came after, so you can scroll back and see that someone said "nooo" right after they got doubled.
 
@@ -321,15 +321,15 @@ These chat messages travel the same way that moves do: through the host, which k
 
 Then there were the moments worth keeping. Something wild would happen mid-game and I'd want a screenshot of it, or just to remember how it went, but there was never time to stop playing and grab one. By the end of the game, the details were gone.
 
-So now every finished game can be **watched back like a video**, with a seek bar split into rounds, play and pause, step forward and back, and 1×, 2× and 4× speed. Drag the bar and the table jumps to that moment, with a label showing the round and whose move it was:
+So now every finished game can be **watched back like a video**, with a seek bar split into rounds, play and pause, step forward and back, and 1×, 2×, and 4× speed. Drag the bar and the table jumps to that moment, with a label showing the round and whose move it was:
 
-![Scrubbing a replay on a phone: dragging the seek bar forward through two rounds and back again, as the table, the scores and the line describing each move change with it](images/replay-scrub.gif)
+![Scrubbing a replay on a phone: dragging the seek bar forward through two rounds and back again, as the table, the scores, and the line describing each move change with it](images/replay-scrub.gif)
 
 <!-- images/replay-scrub.mp4 is the same clip as a video: sharper and about a quarter of the size, if your blog can embed video. -->
 
 The results screen shows how everyone's totals moved round by round, right above the Watch replay button.
 
-![Two phones. Left: the results of a three-round match, Parker and the Master bot Mira tied on 39, with a "How it unfolded" chart of everyone's totals per round above Watch replay. Right: the replay on the real table, partway through round 2, with a seek bar split into rounds and play, step and speed controls](images/match-over.png)
+![Two phones. Left: the results of a three-round match, Parker and the Master bot Mira tied on 39, with a "How it unfolded" chart of everyone's totals per round above Watch replay. Right: the replay on the real table, partway through round 2, with a seek bar split into rounds and play, step, and speed controls](images/match-over.png)
 
 ![The same kind of replay on a laptop, with every player's grid across the top and the controls along the bottom](images/replay.png)
 
@@ -347,17 +347,17 @@ It would be easy to read this post as a feature list. That's not how it felt to 
 - **Small kindnesses.** It remembers your name. Other players' opening flips play quietly so they don't steal your attention. Nobody, bots included, can move until the deal animation finishes.
 - **Your history.** Stats and win streaks per player, a daily-deal streak, and a Share button for bragging.
 
-![A daily deal result: Nova, the Master bot, wins with 12, Parker is second with 26 and Kai third with 38, with Watch replay, Share and Play again](images/daily-results.png)
+![A daily deal result: Nova, the Master bot, wins with 12, Parker is second with 26, and Kai third with 38, with Watch replay, Share, and Play again](images/daily-results.png)
 
 None of these show up in a list of features. All of them together are hopefully a reason to keep playing.
 
 ## What I'd tell 2022 me
 
 - **Your favorite code might not survive, and that's fine.** The human shuffle was the right answer to the question I had in 2022. The daily deal asked a different question. And it still lives on, as the animation.
-- **Make the core deterministic early.** Being able to say "a seed plus a list of moves is the whole game context" made saves, online play, replays and testing dramatically simpler. I'd start there next time.
-- **Keep the rules in one place.** Because the app never re-implements a rule, adding bots, online play and replays never meant chasing a rule bug in two languages.
+- **Make the core deterministic early.** Being able to say "a seed plus a list of moves is the whole game context" made saves, online play, replays, and testing dramatically simpler. I'd start there next time.
+- **Keep the rules in one place.** Because the app never re-implements a rule, adding bots, online play, and replays never meant chasing a rule bug in two languages.
 - **Measure before you tune.** "Make the bots harder" became a number I could move, and a test that won't let it slide back.
-- **The best features came from playing with people.** Stronger bots, table talk and replays all came from real games where something felt missing.
+- **The best features came from playing with people.** Stronger bots, table talk, and replays all came from real games where something felt missing.
 
 ## Play it
 
