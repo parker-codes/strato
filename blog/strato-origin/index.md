@@ -241,7 +241,7 @@ One phone is the **host**. It runs the real game. Guests send their moves to the
 
 Here's the bit I like most. Because the engine is deterministic, the host doesn't need to send the whole game after every move. **Every guest keeps its own copy of the engine** and replays each move itself. The host only sends a tiny message, about 100 bytes: a running number, the move, and a checksum of what the game should look like afterwards.
 
-> **What's a checksum?** A short number worked out from a bigger piece of data, a bit like a fingerprint. Change even one card and the number comes out different, so two phones can compare checksums instead of comparing the whole game.
+(A quick sidenote: a *checksum* is a short number worked out from a bigger piece of data, a bit like a fingerprint. Change even one card and the number comes out different, so two phones can compare checksums instead of comparing the whole game.)
 
 If a guest notices a gap in the numbers, or its checksum doesn't match, it simply asks for the whole game again. Messages stay tiny no matter how long the game runs, and every phone always has a complete copy.
 
