@@ -259,7 +259,7 @@ No accounts means no passwords, so how does the host know a move really came fro
 
 Each device makes its own **key pair** the first time it opens Strato. The private key never leaves the phone. When a guest joins, the host sends it a one-time challenge; the guest signs it, and that signature proves which seat it owns. The host decides whose move it is from that proof, never from what the message claims.
 
-I ran adversarial reviews against it while building it, and they found real holes. One example: an early host announcement was signed over just the room code, so anyone in the room could copy it and re-send it to pose as the host. The fix was to sign every field that matters, *including which phone the announcement was sent to*, so a copied announcement fails everywhere else.
+You've probably used this exact idea without realizing it. **Passkeys**, the "sign in with Face ID or your fingerprint" option a lot of apps and websites now offer, work the same way: your phone makes a key pair for that site, keeps the private key to itself, and proves it's you by signing a challenge. No password ever gets sent. Strato does the same thing, just without a sign-in screen.
 
 ### The honest trade-offs
 
