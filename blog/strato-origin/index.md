@@ -1,7 +1,7 @@
 ---
 title: "Strato: the card game I shelved for three years, and what brought it back"
 description: "How a Rust card-game engine with a hand-crafted shuffle became a peer-to-peer web game with bots, a daily deal, table talk, and replays."
-date: 2026-12-04
+date: 2026-12-05
 tags: [rust, webassembly, sveltekit, webrtc, games]
 cover: images/cover.png
 ---
