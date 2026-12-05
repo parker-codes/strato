@@ -315,9 +315,7 @@ So I added **table talk**: a chat plus emoji reactions (😂 😭 😁 😢 😱
 
 ![On a phone: a 😂 reaction rising from Parker's avatar, and the Table talk sheet with chat, reactions and moves in one feed](images/table-talk-phone.png)
 
-These chat messages travel the same way that moves do: through the host, which knows who's speaking from their signed seat, applies a rate limit, and cleans up the text. That last part was a rabbit hole. Stripping invisible characters is good hygiene (they can be used to make text display backwards, for example), but some of them are required to write Persian correctly. The cleaner keeps those.
-
-The feed slots each message between the moves it came after, so you can scroll back and see that someone said "nooo" right after they got doubled.
+These chat messages travel the same way that moves do: through the host, which knows who's speaking from their signed seat, applies a rate limit, and cleans up the text. The feed slots each message between the moves it came after, so you can scroll back and see that someone said "nooo" right after they got doubled.
 
 ### Replays
 
