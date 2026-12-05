@@ -169,7 +169,7 @@ The problem is the first line of that 2022 code: `rand::thread_rng()`. That asks
 
 ### Seeds, explained without the math
 
-The fix is a **seeded** random number generator. A seed is a number you start from, and from that number a generator produces a long sequence that *looks* random but is completely determined by the seed. Same seed, same sequence, every time, on every device.
+The fix is a **seeded** random number generator. A seed is a number you start from, and from that number a generator produces a long sequence that *looks* random but is completely determined by the seed. If you provide the same seed, then you get the same sequence, every time, on every device.
 
 Think of it like a recipe. "Shuffle randomly" is a cook improvising. "Shuffle with seed 1682863344" is a recipe card: anyone who follows it ends up with exactly the same dish.
 
