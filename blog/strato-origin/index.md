@@ -253,7 +253,7 @@ Sometimes people's phones lock, apps get closed, or your Wi-Fi signal is lost. A
 - **The host leaves:** guests wait ten seconds in case it was just a reload. Then the next person in seat order gets their copy of the game promoted to the host engine, and they become the new host. Nothing is rolled back, because everyone already had the whole game.
 - **The old host comes back:** it notices someone newer is in charge, steps down and takes its seat back.
 
-### Keeping seats honest
+### Using cryptography to prove who's who
 
 No accounts means no passwords, so how does the host know a move really came from Jess?
 
