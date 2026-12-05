@@ -309,7 +309,7 @@ The new Master scores 22% fewer points per round and wins **56%** of matches at 
 
 After one online game with family members where we weren't also on a phone call, it was obvious what was missing. The best part of playing cards in person is the groaning when someone flips a 12, and the game was silent.
 
-So I added **table talk**: a chat, and five quick reactions (😂 😭 😁 😢 😱) that float up from the sender's avatar on everyone's screen. Chat pops up for a moment as a speech bubble pointing at whoever said it.
+So I added **table talk**: a chat plus emoji reactions (😂 😭 😁 😢 😱) that float up from the sender's avatar on everyone's screen. Chat pops up for a moment as a speech bubble pointing at whoever said it.
 
 ![An online game on a laptop with the Table talk feed docked on the right: moves like "Nova drew a 7, swapped out a 10" with Jess's chat ("flip it flip it", "nooo my 12 😭") and reactions slotted in between](images/table-talk.png)
 
