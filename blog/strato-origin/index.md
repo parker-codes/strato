@@ -363,4 +363,6 @@ None of these show up in a list of features. All of them together are hopefully 
 
 Strato is free at **[strato.parker-codes.dev](https://strato.parker-codes.dev)**. Try today's daily deal and see if you can beat the Master bot. Or grab a few friends, tap **Create game**, and share the code.
 
+If you love it or have ideas, tag me in a tweet at [@parker_codes](https://twitter.com/parker_codes).
+
 <!-- TODO(Parker): sign-off, and a link to the source if you want to share it. -->
