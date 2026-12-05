@@ -198,7 +198,7 @@ export function dailySeed(date: string): number {
 
 I could have kept the riffle and fed it a seeded generator. But the shuffle was now load-bearing in a way it never was before:
 
-- **It has to be fair, provably.** If one seat got slightly better cards on average, a daily leaderboard would quietly reward whoever sat there. A human-style riffle is *meant* to be imperfect; a small number of riffles leaves patterns behind. That's charming at a kitchen table and a bug in a competitive daily puzzle.
+- **It has to be fair, provably.** If one seat got slightly better cards on average, a daily leaderboard would quietly reward whoever sat there. A human-style riffle is *meant* to be imperfect; a small number of riffles leaves patterns behind.
 - **It has to be boring to reason about.** Every other feature I had in mind (saves, replays, online play) was going to lean on "same seed, same game". I wanted the shuffle to be the last thing I'd ever have to doubt.
 
 So the engine now uses the textbook approach: a [Fisher–Yates shuffle](https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle) over all 150 cards, driven by a seeded ChaCha8 generator. Fisher–Yates gives every possible order of the deck exactly the same chance. To check the deal, there's a test that deals **20,000 four-player games** and checks that every seat averages the expected grid total (60.8) and the expected number of cards at zero or below (2.4).
