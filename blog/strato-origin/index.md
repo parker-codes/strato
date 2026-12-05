@@ -354,7 +354,7 @@ None of these show up in a list of features. All of them together are hopefully 
 ## What I'd tell 2022 me
 
 - **Your favorite code might not survive, and that's fine.** The human shuffle was the right answer to the question I had in 2022. The daily deal asked a different question. And it still lives on, as the animation.
-- **Make the core deterministic early.** Being able to say "a seed plus a list of moves is the whole game" made saves, online play, replays and testing dramatically simpler. I'd start there next time.
+- **Make the core deterministic early.** Being able to say "a seed plus a list of moves is the whole game context" made saves, online play, replays and testing dramatically simpler. I'd start there next time.
 - **Keep the rules in one place.** Because the app never re-implements a rule, adding bots, online play and replays never meant chasing a rule bug in two languages.
 - **Measure before you tune.** "Make the bots harder" became a number I could move, and a test that won't let it slide back.
 - **The best features came from playing with people.** Stronger bots, table talk and replays all came from real games where something felt missing.
