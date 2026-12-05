@@ -266,7 +266,7 @@ You've probably used this exact idea without realizing it. **Passkeys**, the "si
 - Because any phone might need to take over, **every phone holds the whole game, deck order and chat history included**. A determined friend with developer tools could peek at the next card. With a central game server, hidden cards could stay truly hidden, since only the server would ever know what's in the deck and under each face-down card, but among friends it's a trade-off I'm happy with.
 - Some strict networks (often mobile data) block direct connections, and there's no relay server to fall back on.
 
-## Chapter 5: the features came from playing it
+## Chapter 5: the features that came after initial launch
 
 Once Strato was in friends' hands, the to-do list stopped coming from me.
 
