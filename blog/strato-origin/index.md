@@ -349,7 +349,7 @@ It would be easy to read this post as a feature list. That's not how it felt to 
 
 ![A daily deal result: Nova, the Master bot, wins with 12, Parker is second with 26 and Kai third with 38, with Watch replay, Share and Play again](images/daily-results.png)
 
-None of these show up in a list of features. All of them are why people keep playing.
+None of these show up in a list of features. All of them together are hopefully a reason to keep playing.
 
 ## What I'd tell 2022 me
 
