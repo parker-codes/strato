@@ -225,7 +225,7 @@ That one property ended up powering:
 
 I didn't want to run a server. Servers cost money, need accounts, and eventually get turned off. I wanted Strato to keep working long after I stop paying attention to it. So online play is **peer-to-peer**: the phones talk directly to each other.
 
-![Phones in an online game. Public Nostr relays only help the phones find each other. The host phone runs the real game; two guest phones each keep a copy. Guests send moves to the host; the host sends a tiny numbered step with a checksum to everyone](images/p2p.png)
+![Phones in an online game. Public Nostr relays only help the phones find each other. The host phone runs the real game; two guest phones each keep a copy. Guests send moves to the host; the host sends a tiny numbered update with a checksum to everyone](images/p2p.png)
 
 ### Finding each other
 
