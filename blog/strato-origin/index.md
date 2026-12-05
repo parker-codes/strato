@@ -303,7 +303,7 @@ The new Master scores 22% fewer points per round and wins **56%** of matches at 
 
 <!-- TODO(Parker): a line about who gave the feedback, or how a game against the new Master went. -->
 
-### Table talk
+### Table talk (AKA chat)
 
 <!-- TODO(Parker): set the scene for the game that prompted this. -->
 
