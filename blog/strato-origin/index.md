@@ -8,8 +8,6 @@ cover: images/cover.png
 
 # Strato: the card game I shelved for three years, and what brought it back
 
-<!-- TODO(Parker): a line or two about where you first played this game: who taught it to you, game nights, why it stuck. -->
-
 There's a card game I love playing with friends and family: simple to learn, but surprisingly hard to put down. I wanted to play it with people who weren't sitting at my table, so in 2022 I started building it. Then I stopped. Three and a half years later I picked it back up, and within days it turned into something I'm genuinely proud of: **[Strato](https://strato.parker-codes.dev)**, a free web game you can play against bots, pass around one phone, or play online with friends, with no account and no server.
 
 This is the story of how it got here, including the part where the thing I was proudest of in 2022 turned out to be exactly what I had to replace.
@@ -194,8 +192,6 @@ export function dailySeed(date: string): number {
 
 ### Why I didn't just seed the human shuffle
 
-<!-- TODO(Parker): this reasoning is reconstructed from the code and commits. Adjust it to how you actually thought about it. -->
-
 I could have kept the riffle and fed it a seeded generator. But the shuffle was now load-bearing in a way it never was before:
 
 - **It has to be fair, provably.** If one seat got slightly better cards on average, a daily leaderboard would quietly reward whoever sat there. A human-style riffle is *meant* to be imperfect; a small number of riffles leaves patterns behind.
@@ -301,11 +297,7 @@ Then I made the bots smarter:
 
 The new Master scores 22% fewer points per round and wins **56%** of matches at a table where a fair share is 33%. That yardstick lives in the test suite now, so if a future change ever makes a bot weaker, the build fails.
 
-<!-- TODO(Parker): a line about who gave the feedback, or how a game against the new Master went. -->
-
 ### Table talk (AKA chat)
-
-<!-- TODO(Parker): set the scene for the game that prompted this. -->
 
 After one online game with family members where we weren't also on a phone call, it was obvious what was missing. The best part of playing cards in person is the groaning when someone flips a 12, and the game was silent.
 
@@ -363,6 +355,6 @@ None of these show up in a list of features. All of them together are hopefully 
 
 Strato is free at **[strato.parker-codes.dev](https://strato.parker-codes.dev)**. Try today's daily deal and see if you can beat the Master bot. Or grab a few friends, tap **Create game**, and share the code.
 
-If you love it or have ideas, tag me in a tweet at [@parker_codes](https://twitter.com/parker_codes).
+The code is public on GitHub at [parker-codes/strato](https://github.com/parker-codes/strato), if you'd like to see how any of it works.
 
-<!-- TODO(Parker): sign-off, and a link to the source if you want to share it. -->
+If you love it or have ideas, tag me in a tweet at [@parker_codes](https://twitter.com/parker_codes).
