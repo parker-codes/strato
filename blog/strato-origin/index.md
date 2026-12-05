@@ -42,8 +42,6 @@ The first version had three parts:
 - **A web client written in Rust too**, using [Dioxus](https://dioxuslabs.com/), which compiles to WebAssembly and runs in the browser.
 - **A small [Rocket](https://rocket.rs/) server** that would push "something changed" events to everyone in a game.
 
-I got as far as designing the cards. The color scheme (purple negatives, blue zero, green lows, yellow mids, red highs) is still the one Strato uses today.
-
 ![The 2022 version: a 3×4 grid of hexagon-patterned cards in Rust and Dioxus, colored by value from purple −2 to red 12, with two face-down cards marked S](images/strato-2022.png)
 
 ### Shuffling like a person
