@@ -339,7 +339,7 @@ My favorite detail: the replay is drawn by the **same table component** as the l
 
 ## Making it feel whole
 
-It would be easy to read this post as a feature list. That's not how it felt to build. Most of the work was in the small stuff that makes a game feel like one thing instead of a pile of features:
+It would be easy to read this post as a feature list. That's not how it felt to build. Most of the work was in the small stuff that makes a game feel like one cohesive experience rather than a pile of features:
 
 - **The cards move.** Cards fly from the deck to your hand and into your grid. Cleared columns float away. The deal riffles before it starts.
 - **Sound and touch.** A two-note chime (and a double buzz, on phones that support it) when it's your turn, and a horn with a full-width LAST ROUND banner when someone goes out.
