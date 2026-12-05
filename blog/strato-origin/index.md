@@ -261,7 +261,7 @@ Each device makes its own **key pair** the first time it opens Strato. The priva
 
 You've probably used this exact idea without realizing it. **Passkeys**, the "sign in with Face ID or your fingerprint" option a lot of apps and websites now offer, work the same way: your phone makes a key pair for that site, keeps the private key to itself, and proves it's you by signing a challenge. No password ever gets sent. Strato does the same thing, just without a sign-in screen.
 
-### The honest trade-offs
+### Some trade-offs
 
 - Because any phone might need to take over, **every phone holds the whole game, deck order included**. A determined friend with developer tools could peek at the next card. Among friends, that's a trade I'm happy with.
 - Some strict networks (often mobile data) block direct connections, and there's no relay server to fall back on.
