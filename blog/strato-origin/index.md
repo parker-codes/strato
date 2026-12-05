@@ -343,7 +343,7 @@ It would be easy to read this post as a feature list. That's not how it felt to 
 
 - **The cards move.** Cards fly from the deck to your hand and into your grid. Cleared columns float away. The deal riffles before it starts.
 - **Sound and touch.** A two-note chime (and a double buzz, on phones that support it) when it's your turn, and a horn with a full-width LAST ROUND banner when someone goes out.
-- **Words matter.** The two choices for a drawn card read *Keep + swap* and *Discard + flip*, with a slanted "or" between them, so each button says the whole move. The prompt always tells you exactly what you can do next: "Draw or take the 6."
+- **Words matter.** The two choices for a drawn card read *Keep + swap* and *Discard + flip*, with a slanted "or" between them, so each button is congruent. The prompt always tells you exactly what you can do next: "Draw or take the 6."
 - **Small kindnesses.** It remembers your name. Other players' opening flips play quietly so they don't steal your attention. Nobody, bots included, can move until the deal animation finishes.
 - **Your history.** Stats and win streaks per player, a daily-deal streak, and a Share button for bragging.
 
