@@ -117,7 +117,15 @@
 	</section>
 
 	{#if online.status === 'connecting'}
-		<p class="note">{slow ? "Can't find this room. Check the code with the host." : 'Connecting…'}</p>
+		{#if online.problem === 'connect'}
+			<p class="note" role="alert">
+				Found the room but couldn't connect. Mobile data or a VPN can block this, so try Wi‑Fi or turn the VPN off.
+			</p>
+		{:else if online.problem === 'relays'}
+			<p class="note" role="alert">Couldn't reach the servers that link up games. Check your internet connection.</p>
+		{:else}
+			<p class="note">{slow ? 'Still looking. Check the code with the host.' : 'Connecting…'}</p>
+		{/if}
 	{:else}
 		<div class="row-head">
 			<h2>Players</h2>

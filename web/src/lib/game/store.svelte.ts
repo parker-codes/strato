@@ -14,7 +14,7 @@ import {
 	type Rules,
 	type Setup
 } from '../engine';
-import { openRoom, type Room } from '../net/room';
+import { openRoom, type Problem, type Room } from '../net/room';
 import {
 	fingerprint,
 	helloText,
@@ -104,6 +104,8 @@ export interface Online {
 	epoch: number;
 	/** The host's switches for chat and reactions. */
 	talk: Talk;
+	/** Guest only: why joining is stuck, once Trystero says so. */
+	problem?: Problem;
 }
 
 /** A chat message shown for a moment next to its sender's avatar. */
@@ -737,7 +739,8 @@ export class GameStore {
 			join: (peer) => {
 				if (this.online?.role === 'host') void this.announce(peer);
 			},
-			leave: (peer) => this.onPeerGone(peer)
+			leave: (peer) => this.onPeerGone(peer),
+			problem: (problem) => this.onRoomProblem(problem)
 		});
 	}
 
@@ -1113,13 +1116,22 @@ export class GameStore {
 		write(GUEST_KEY, this.rejoin);
 		this.reachedHost = false;
 		clearTimeout(this.connectTimer);
+		// Long enough for Trystero to report a failed connection (up to ~25s) before we give up on the code.
 		this.connectTimer = setTimeout(() => {
 			if (this.online?.role !== 'guest' || this.reachedHost) return;
 			this.showToast(`Couldn't find room ${code}`, 'plain');
 			this.leaveOnline(true);
-		}, 20000);
+		}, 30000);
 		this.openRoomAs(code);
 		this.screen = 'lobby';
+	}
+
+	/** A guest still looking for the host learns why it's stuck: say so and stay, in case a retry gets through. */
+	private onRoomProblem(problem: Problem) {
+		const online = this.online;
+		if (online?.role !== 'guest' || online.status !== 'connecting' || this.reachedHost) return;
+		clearTimeout(this.connectTimer);
+		online.problem = problem;
 	}
 
 	/** A guest hears from a host: follow it if we have none (or two claimed at once), and it proves itself. */
@@ -1161,6 +1173,7 @@ export class GameStore {
 		// Game messages count only from the announced host, so other guests can't pose as it.
 		if (peer !== this.hostPeer) return;
 		this.reachedHost = true;
+		online.problem = undefined;
 		switch (m.t) {
 			case 'lobby':
 				online.seats = m.seats;

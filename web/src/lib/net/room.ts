@@ -15,10 +15,24 @@ export interface Room {
 	leave(): void;
 }
 
+/**
+ * Why joining is stuck. `connect`: a peer answered through the relays but no direct connection
+ * opened (no TURN fallback). `relays`: none of the relays could be reached.
+ */
+export type Problem = 'connect' | 'relays';
+
+/** The Trystero room errors worth telling a player about. */
+export function problemOf(error: { code: string }): Problem | null {
+	if (error.code === 'peer-connect-failed') return 'connect';
+	if (error.code === 'relay-failed') return 'relays';
+	return null;
+}
+
 export interface RoomHandlers {
 	message(message: Message, peer: string): void;
 	join(peer: string): void;
 	leave(peer: string): void;
+	problem(problem: Problem): void;
 }
 
 interface Open {
@@ -65,6 +79,10 @@ export function openRoom(code: string, handlers: RoomHandlers): Room {
 		room.onPeerLeave(({ peerId }) => {
 			created.peers.delete(peerId);
 			created.handlers.leave(peerId);
+		});
+		room.onError((error) => {
+			const problem = problemOf(error);
+			if (problem) created.handlers.problem(problem);
 		});
 		open.set(code, created);
 		entry = created;
