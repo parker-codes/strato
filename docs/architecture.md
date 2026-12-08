@@ -56,7 +56,7 @@ Build it with `pnpm wasm` in `web/`. The output lands in `web/src/lib/engine/pkg
 
 One device hosts and runs the engine. Everyone else is a guest: their device sends moves and shows the view the host sends back.
 
-- **Connecting** (`src/lib/net/room.ts`, a thin wrapper over [Trystero](https://github.com/dmotz/trystero)): devices find each other through public Nostr relays, then talk directly over encrypted WebRTC. The room name and password come from a four-letter code with no look-alike characters, and invite links are `…/strato/?join=CODE`. Rooms are cached per code, because Trystero allows one join per room name per page.
+- **Connecting** (`src/lib/net/room.ts`, a thin wrapper over [Trystero](https://github.com/dmotz/trystero)): devices find each other through public Nostr relays, then talk directly over encrypted WebRTC. The room name and password come from a four-letter code with no look-alike characters, and invite links are `…/strato/?join=CODE`. Rooms are cached per code, because Trystero allows one join per room name per page. A guest still joining is told when Trystero reports that a peer answered but no direct connection opened (`peer-connect-failed`) or that no relay could be reached (`relay-failed`); the Joining screen says so and keeps trying. With no such report, it gives up after 30 seconds as "Couldn't find room".
 - **Identity and joining** (`src/lib/net/identity.ts`, `src/lib/net/protocol.ts`):
   - Each device has its own ECDSA P-256 keypair in `localStorage`. The fingerprint of its public key is the seat `key`, and the private key never leaves the device.
   - The host announces itself to each new peer (`host`): its public key, its signature over the room code and `epoch`, and a one-time challenge sent only to that peer.
